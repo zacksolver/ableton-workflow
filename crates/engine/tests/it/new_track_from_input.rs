@@ -25,3 +25,34 @@ fn an_input_that_is_not_a_hardware_input_is_refused() {
     }
     assert!(engine.session().tracks.is_empty(), "nothing is made for a refused input");
 }
+
+/// A stereo track set to a single input records that input on both sides, not the next input
+/// (the mic) on the right.
+#[test]
+fn a_stereo_track_on_one_input_records_it_on_both_sides() {
+    let mut engine = Engine::default();
+    let t = engine.execute("track.new", &json!({"format": "stereo"})).unwrap()["tracks"][0].as_u64().unwrap();
+    engine.execute("track.input", &json!({"tracks": [t], "input": "In 2"})).unwrap();
+    engine.execute("mix.record_arm", &json!({"tracks": [t], "value": true})).unwrap();
+    let dir = std::env::temp_dir().join(format!("soundcraft-one-input-{}", std::process::id()));
+    let plan = soundcraft_engine::io::plan_takes(&engine, &dir, 2);
+    assert_eq!(plan[0].1, [1, 1]);
+}
+
+/// With a default input set (a guitar always on input 2), every new audio track takes it, and
+/// New Track from Audio Input needs no input named; clearing it goes back to input 1.
+#[test]
+fn new_audio_tracks_take_the_default_input() {
+    let mut engine = Engine::default();
+    engine.execute("track.default_input", &json!({"input": "In 2"})).unwrap();
+    let input_of =
+        |engine: &Engine, r: serde_json::Value| engine.session().track(TrackId(r["tracks"][0].as_u64().unwrap())).unwrap().mixer.input.clone();
+    let stereo = engine.execute("track.new", &json!({"format": "stereo"})).unwrap();
+    assert_eq!(input_of(&engine, stereo), soundcraft_model::Route::Hardware("In 2".into()));
+    let quick = engine.execute("track.new_from_input", &json!({})).unwrap();
+    assert_eq!(input_of(&engine, quick), soundcraft_model::Route::Hardware("In 2".into()));
+    assert!(engine.execute("track.default_input", &json!({"input": "Verb"})).is_err());
+    engine.execute("track.default_input", &json!({"input": null})).unwrap();
+    let mono = engine.execute("track.new", &json!({})).unwrap();
+    assert_eq!(input_of(&engine, mono), soundcraft_model::Route::Hardware("In 1".into()));
+}

@@ -32,6 +32,17 @@ pub(crate) struct Listen {
     quicker: bool,
 }
 
+/// Keeps the default input in step: the saved one goes to the engine once, then the engine's
+/// (which `track.default_input` changes) is what gets saved.
+pub(crate) fn sync(app: &mut SoundApp) {
+    if !app.default_input_sent {
+        app.default_input_sent = true;
+        app.engine.default_audio_input = app.ui.default_input.clone();
+    } else if app.ui.default_input != app.engine.default_audio_input {
+        app.ui.default_input = app.engine.default_audio_input.clone();
+    }
+}
+
 /// Starts New Track from Audio Input: the track is made once the input has been heard.
 pub(crate) fn start(app: &mut SoundApp) {
     // A device's default buffer delays what is played by tens of milliseconds; with no size
@@ -43,10 +54,16 @@ pub(crate) fn start(app: &mut SoundApp) {
         quicker = app.apply_audio_config(cfg).is_ok();
     }
     app.ensure_input();
-    let after = {
-        let s = app.engine.session();
-        s.tracks.iter().rev().find(|t| s.edit.selected_tracks.contains(&t.id)).map(|t| t.id)
-    };
+    // A default input is the answer already: no need to listen.
+    if let Some(input) = app.engine.default_audio_input.clone() {
+        let after = insertion(app);
+        make(app, &input, after);
+        if quicker {
+            note_quicker(app);
+        }
+        return;
+    }
+    let after = insertion(app);
     match &app.recorder {
         Some(r) => {
             // Forget what played before the request.
@@ -55,7 +72,7 @@ pub(crate) fn start(app: &mut SoundApp) {
             app.ui.status = crate::localized_format!("Play your instrument: the new track goes on the input that plays.");
         }
         // No input device: make the track anyway, on input 1; the status already says why.
-        None => make(app, 1, after),
+        None => make(app, "In 1", after),
     }
 }
 
@@ -65,7 +82,7 @@ pub(crate) fn step(app: &mut SoundApp, ctx: &egui::Context) {
     let Some(r) = &app.recorder else {
         let after = listen.after;
         app.input_listen = None;
-        make(app, 1, after);
+        make(app, "In 1", after);
         return;
     };
     let now = ctx.input(|i| i.time);
@@ -89,11 +106,22 @@ pub(crate) fn step(app: &mut SoundApp, ctx: &egui::Context) {
     let (input, after, quicker) = (loudest(&listen.peaks), listen.after, listen.quicker);
     log::info!("new track from input: input peaks {:?}, chose input {input}", listen.peaks);
     app.input_listen = None;
-    make(app, input, after);
+    make(app, &format!("In {input}"), after);
     if quicker {
-        let note = crate::localized_format!("The audio buffer is now {n} samples for low delay (Setup › Playback Engine).", n = LOW_LATENCY_BUFFER);
-        app.ui.status = format!("{} {note}", app.ui.status);
+        note_quicker(app);
     }
+}
+
+/// The selected track lowest in the list: the new track goes below it.
+fn insertion(app: &SoundApp) -> Option<TrackId> {
+    let s = app.engine.session();
+    s.tracks.iter().rev().find(|t| s.edit.selected_tracks.contains(&t.id)).map(|t| t.id)
+}
+
+/// Says that the buffer was just made small.
+fn note_quicker(app: &mut SoundApp) {
+    let note = crate::localized_format!("The audio buffer is now {n} samples for low delay (Setup › Playback Engine).", n = LOW_LATENCY_BUFFER);
+    app.ui.status = format!("{} {note}", app.ui.status);
 }
 
 /// The 1-based input that carries the most signal, else input 1.
@@ -101,8 +129,8 @@ fn loudest(peaks: &[f32]) -> usize {
     peaks.iter().enumerate().filter(|(_, p)| **p > SILENT).max_by(|a, b| a.1.total_cmp(b.1)).map_or(1, |(i, _)| i + 1)
 }
 
-fn make(app: &mut SoundApp, input: usize, after: Option<TrackId>) {
-    let mut p = json!({"input": format!("In {input}")});
+fn make(app: &mut SoundApp, input: &str, after: Option<TrackId>) {
+    let mut p = json!({"input": input});
     if let Some(after) = after {
         p["after"] = json!(after.0);
     }
@@ -110,7 +138,7 @@ fn make(app: &mut SoundApp, input: usize, after: Option<TrackId>) {
         Ok(_) => {
             let device = app.recorder.as_ref().map(|r| r.device_name.clone()).unwrap_or_default();
             crate::localized_format!(
-                "New track on input {input} of {device}: armed and monitored. Choose another input on its input selector.",
+                "New track on {input} of {device}: armed and monitored. Choose another input on its input selector.",
                 input = input,
                 device = device
             )

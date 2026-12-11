@@ -263,16 +263,14 @@ fn zero_buf(buf: &mut [Vec<f32>], frames: usize) {
 /// Input monitoring: the track hears its hardware input instead of its clips. With no input
 /// (`Route::None`) it hears nothing.
 fn monitor_input(t: &Track, strip: &mut Strip, live: &LiveInput<'_>, frames: usize) {
-    let first = match &t.mixer.input {
-        Route::None => return,
-        Route::Hardware(h) => {
-            h.trim_start_matches("In ").split(['-', ' ']).next().and_then(|n| n.parse::<usize>().ok()).map_or(0, |n| n.saturating_sub(1))
-        }
-        _ => 0,
-    };
+    if t.mixer.input == Route::None {
+        return;
+    }
     let n_in = live.input.len().max(1);
     for (k, dst) in strip.buf.iter_mut().enumerate() {
-        if let Some(src) = live.input.get((first + k) % n_in) {
+        // A single input feeds every channel (heard on both sides); a path gives consecutive inputs.
+        let from = soundcraft_model::hardware_input_channel(&t.mixer.input, k, n_in).unwrap_or(k % n_in);
+        if let Some(src) = live.input.get(from) {
             for (d, x) in dst.iter_mut().zip(src.iter()).take(frames) {
                 *d = *x;
             }

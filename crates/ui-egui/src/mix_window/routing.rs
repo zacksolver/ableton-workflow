@@ -126,6 +126,17 @@ fn route_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId, input: bool) {
             ui.close();
         }
     }
+    // A fixed setup (a guitar always on the same jack): new audio tracks take this input.
+    let current = app.engine.session().track(id).map(|t| t.mixer.input.clone());
+    if input
+        && let Some(soundcraft_model::Route::Hardware(h)) =
+            current.filter(|r| matches!(r, soundcraft_model::Route::Hardware(h) if h.starts_with("In ")))
+    {
+        let mut on = app.engine.default_audio_input.as_deref() == Some(h.as_str());
+        if ui.checkbox(&mut on, crate::localization::text("Use this input for new audio tracks")).changed() {
+            let _ = app.run("track.default_input", json!({"input": if on { json!(h) } else { json!(null) }}));
+        }
+    }
     ui.separator();
     ui.strong(crate::localization::text("Bus"));
     if let Some(bus) = search

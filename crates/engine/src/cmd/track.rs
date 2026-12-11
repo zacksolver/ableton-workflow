@@ -28,6 +28,15 @@ pub fn specs() -> Vec<CommandSpec> {
             always,
             new_from_input
         ),
+        cmd!(
+            noundo "track.default_input",
+            "Default Input for New Audio Tracks",
+            [],
+            None,
+            "{input: In 2 | In 1-2 | null} — the hardware input every new audio track (and New Track from Audio Input) takes; null for the first input. Not saved in the session → {input}",
+            always,
+            default_input
+        ),
         cmd!("track.group", "Group...", ["Track"], Some("Cmd+G"), "{name?, tracks?, edit?: true, mix?: true}", has_selection, group),
         cmd!("track.ungroup", "Delete Group", [], None, "{group: id|name}", always, delete_group),
         cmd!("track.group_toggle", "Toggle Group Active", [], None, "{group: id|name}", always, toggle_group),
@@ -314,18 +323,38 @@ fn insert_below(s: &mut Session, after: TrackId, ids: &[TrackId]) {
 }
 
 /// All rows run inside one command, so failures roll back and Undo covers the whole creation.
+/// How many inputs a hardware input path names ("In 2" → 1, "In 1-2" → 2), if it is one.
+fn input_width(input: &str) -> Option<usize> {
+    input.strip_prefix("In ").and_then(|n| match n.split_once('-') {
+        None => n.parse::<usize>().ok().filter(|n| *n >= 1).map(|_| 1),
+        Some((a, b)) => match (a.parse::<usize>(), b.parse::<usize>()) {
+            (Ok(a), Ok(b)) if a >= 1 && b > a => Some(b - a + 1),
+            _ => None,
+        },
+    })
+}
+
+/// `track.default_input`: the input new audio tracks take.
+fn default_input(e: &mut Engine, p: &Value) -> Result<Value> {
+    let input = match p.get("input") {
+        None => return Err(bad("track.default_input", "`input` required (a hardware input such as In 2, or null)")),
+        Some(Value::Null) => None,
+        Some(v) => {
+            let input = v.as_str().map(str::trim).unwrap_or_default().to_string();
+            if input_width(&input).is_none() {
+                return Err(bad("track.default_input", format!("`input` must be a hardware input such as In 2 or In 1-2, not `{input}`")));
+            }
+            Some(input)
+        }
+    };
+    e.default_audio_input = input.clone();
+    Ok(json!({"input": input}))
+}
+
 /// `track.new_from_input`: an audio track that records and monitors one hardware input.
 fn new_from_input(e: &mut Engine, p: &Value) -> Result<Value> {
-    let input = str_param(p, "input").unwrap_or("In 1").trim().to_string();
-    let channels = input
-        .strip_prefix("In ")
-        .and_then(|n| match n.split_once('-') {
-            None => n.parse::<usize>().ok().filter(|n| *n >= 1).map(|_| 1),
-            Some((a, b)) => match (a.parse::<usize>(), b.parse::<usize>()) {
-                (Ok(a), Ok(b)) if a >= 1 && b > a => Some(b - a + 1),
-                _ => None,
-            },
-        })
+    let input = str_param(p, "input").or(e.default_audio_input.as_deref()).unwrap_or("In 1").trim().to_string();
+    let channels = input_width(&input)
         .ok_or_else(|| bad("track.new_from_input", format!("`input` must be a hardware input such as In 2 or In 1-2, not `{input}`")))?;
     let format = if channels == 1 {
         "mono"
@@ -387,11 +416,17 @@ fn new_track_row(e: &mut Engine, p: &Value) -> Result<Vec<TrackId>> {
             }
         }
     };
+    let default_input = e.default_audio_input.clone();
     let s = e.session_mut();
     let mut ids = Vec::new();
     for _ in 0..count {
         let id = s.add_track(kind, format, name.as_deref());
         crate::no_input::assign_first_input(s, id);
+        if let (Some(input), Some(t)) = (&default_input, s.track_mut(id))
+            && t.kind == TrackKind::Audio
+        {
+            t.mixer.input = Route::Hardware(input.clone());
+        }
         if let Some(t) = s.track_mut(id) {
             if let Some(tb) = ticks {
                 t.ticks_timebase = tb;

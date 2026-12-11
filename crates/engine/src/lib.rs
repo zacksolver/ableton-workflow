@@ -237,6 +237,9 @@ pub struct Engine {
     pub last_selection: Option<(soundcraft_time::Range, Vec<TrackId>)>,
     /// Audio decoded off the UI thread, waiting for its `file.import_audio` (see `offer_import`).
     imports: Vec<io::DecodedImport>,
+    /// The hardware input new audio tracks take ("In 2" for an interface's instrument jack), set
+    /// with `track.default_input`; `None` means the first input. Per machine, not in the session.
+    pub default_audio_input: Option<String>,
 }
 
 impl Default for Engine {
@@ -271,6 +274,7 @@ impl Engine {
             journal: std::collections::VecDeque::new(),
             path: None,
             revision: 1,
+            default_audio_input: None,
             dirty: false,
             dirty_at: Cell::new((0, false)),
             merge_key: None,

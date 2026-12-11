@@ -162,6 +162,8 @@ pub struct UiState {
     pub sends_default: preferences::SendsDefault,
     /// The audio device choice (Setup › Playback Engine), kept with the preferences: per machine.
     pub audio: soundcraft_playback::AudioConfig,
+    /// The hardware input new audio tracks take (`track.default_input`), kept per machine.
+    pub default_input: Option<String>,
     /// The Mix window lives in its own native window (Window › Mix in Separate Window); the main
     /// window then always shows Edit.
     pub mix_separate: bool,
@@ -241,6 +243,7 @@ impl Default for UiState {
             undo_levels: 64,
             sends_default: preferences::SendsDefault::default(),
             audio: soundcraft_playback::AudioConfig::default(),
+            default_input: None,
             mix_separate: false,
             show_io_setup: false,
             show_shortcuts: false,
@@ -517,6 +520,8 @@ pub struct SoundApp {
     arm_follow: arm_follow::ArmFollow,
     /// New Track from Audio Input listening for the input that plays ([`input_track`]).
     input_listen: Option<input_track::Listen>,
+    /// Whether the saved default input has been given to the engine ([`input_track::sync`]).
+    default_input_sent: bool,
     /// Files dropped on the window, captured at the start of the UI pass before the font gate.
     pending_drops: Vec<(egui::DroppedFileHandle, Option<egui::Pos2>)>,
     /// Dropped files the side panels did not claim, for the native/browser shell to open or import.
