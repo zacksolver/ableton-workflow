@@ -1,27 +1,33 @@
-//! One or more independent New Tracks rows, submitted as a single engine command.
+//! New Tracks, kept as simple as a loop-based DAW's: how many, which of four kinds, and a name.
+//! Every track is stereo and there is no samples/ticks choice; `track.new` still takes both for
+//! scripts and agents.
 
 use egui::{Event, Key, TextStyle, Ui, vec2};
 use serde_json::{Value, json};
-use soundcraft_model::{ChannelFormat, TrackKind};
+use soundcraft_model::TrackKind;
 
 const MAX_TRACKS: usize = 128;
 const NAME_WIDTH: f32 = 260.0;
 const ROW_BUTTON_WIDTH: f32 = 22.0;
 
-/// Track kinds in the order the picker lists them, one slice per separated group: folders,
-/// then the tracks that carry audio and MIDI, then the special kinds.
-const KIND_GROUPS: [&[TrackKind]; 3] = [
-    &[TrackKind::Folder],
-    &[TrackKind::Audio, TrackKind::Aux, TrackKind::Master, TrackKind::Midi, TrackKind::Instrument],
-    &[TrackKind::Vca, TrackKind::Video],
+/// The four kinds the picker offers, in order, each with its picker label and default name: an
+/// audio track, a MIDI track (an instrument track with the built-in synth, so it sounds at once),
+/// a return track (an aux) and a group (a routing folder that sums its tracks).
+pub(crate) const KINDS: [(TrackKind, &str, &str); 4] = [
+    (TrackKind::Audio, "Audio Track", "Audio"),
+    (TrackKind::Instrument, "MIDI Track", "MIDI"),
+    (TrackKind::Aux, "Return Track", "Return"),
+    (TrackKind::Folder, "Group Track", "Group"),
 ];
 
-/// Every track kind in picker order, each with its group; kinds missing from `KIND_GROUPS`
-/// form a last group so a newly added kind still appears.
-fn picker_kinds() -> impl Iterator<Item = (usize, TrackKind)> {
-    let listed = KIND_GROUPS.iter().enumerate().flat_map(|(group, kinds)| kinds.iter().map(move |k| (group, *k)));
-    let rest = TrackKind::ALL.into_iter().filter(|k| !KIND_GROUPS.iter().any(|g| g.contains(k))).map(|k| (KIND_GROUPS.len(), k));
-    listed.chain(rest)
+/// The picker label of a kind id, or the first kind's for one the picker does not offer.
+fn kind_label(kind: &str) -> &'static str {
+    KINDS.iter().find(|(k, ..)| k.id() == kind).map_or(KINDS[0].1, |(_, label, _)| label)
+}
+
+/// The default name of a kind id.
+fn default_name(kind: &str) -> Option<&'static str> {
+    KINDS.iter().find(|(k, ..)| k.id() == kind).map(|(.., name)| *name)
 }
 
 #[derive(Debug, Clone)]
@@ -29,30 +35,21 @@ fn picker_kinds() -> impl Iterator<Item = (usize, TrackKind)> {
 pub struct NewTrackRow {
     key: u64,
     pub count: u32,
-    pub format: String,
     pub kind: String,
-    pub timebase: String,
     pub name: String,
 }
 
 impl Default for NewTrackRow {
-    /// Starts one mono audio row with the program defaults.
+    /// Starts one audio row.
     fn default() -> Self {
-        Self { key: 0, count: 1, format: "Mono".into(), kind: "audio".into(), timebase: "samples".into(), name: "Audio".into() }
+        Self { key: 0, count: 1, kind: "audio".into(), name: "Audio".into() }
     }
 }
 
 impl NewTrackRow {
-    /// Builds one `track.new` row without values belonging to hidden controls.
+    /// Builds one stereo `track.new` row.
     fn params(&self) -> Value {
-        let mut params = json!({"count": self.count, "kind": self.kind, "name": self.name});
-        if has_format(&self.kind) {
-            params["format"] = json!(self.format);
-        }
-        if has_timebase(&self.kind) {
-            params["timebase"] = json!(self.timebase);
-        }
-        params
+        json!({"count": self.count, "kind": self.kind, "name": self.name, "format": "stereo"})
     }
 }
 
@@ -104,9 +101,8 @@ impl NewTracks {
         }
     }
 
-    /// Handles the row, format, type and timebase shortcuts and reports a row action.
+    /// Handles the row and kind shortcuts and reports a row action.
     fn keys(&mut self, ctx: &egui::Context) -> bool {
-        let mac = ctx.os() == egui::os::OperatingSystem::Mac;
         let mut row_action = false;
         ctx.input_mut(|i| {
             i.events.retain(|event| {
@@ -123,31 +119,15 @@ impl NewTracks {
                     row_action = true;
                     return false;
                 }
-                if m.alt && m.ctrl && mac {
+                if m.alt {
                     return true;
                 }
                 let Some(row) = self.rows.get_mut(self.active) else { return true };
-                let forward = matches!(key, Key::ArrowRight | Key::ArrowDown);
                 match key {
-                    Key::ArrowLeft | Key::ArrowRight if !m.alt => {
-                        if has_format(&row.kind) {
-                            let index = ChannelFormat::ALL.iter().position(|f| f.label() == row.format).unwrap_or(0);
-                            if let Some(next) = ChannelFormat::ALL.get(cycle_index(index, ChannelFormat::ALL.len(), forward)) {
-                                row.format = next.label().to_string();
-                            }
-                        }
-                    }
-                    Key::ArrowUp | Key::ArrowDown if m.alt => {
-                        if has_timebase(&row.kind) {
-                            row.timebase = if row.timebase == "ticks" { "samples" } else { "ticks" }.to_string();
-                        }
-                    }
                     Key::ArrowUp | Key::ArrowDown => {
-                        let kinds: Vec<TrackKind> = picker_kinds().map(|(_, k)| k).collect();
-                        let index = kinds.iter().position(|k| k.id() == row.kind).unwrap_or(0);
-                        if let Some(next) = kinds.get(cycle_index(index, kinds.len(), forward)) {
-                            set_new_track_kind(&mut row.kind, &mut row.name, *next);
-                        }
+                        let index = KINDS.iter().position(|(k, ..)| k.id() == row.kind).unwrap_or(0);
+                        let next = cycle_index(index, KINDS.len(), *key == Key::ArrowDown);
+                        set_new_track_kind(&mut row.kind, &mut row.name, KINDS[next].0);
                     }
                     _ => return true,
                 }
@@ -197,65 +177,24 @@ impl NewTracks {
                     if counter.gained_focus() {
                         counter.scroll_to_me(Some(egui::Align::Center));
                     }
-                    ui.label(crate::localization::text("new"));
-                    let format = if has_format(&row.kind) {
-                        Some(
-                            egui::ComboBox::from_id_salt("nt_fmt")
-                                .width(widths.format)
-                                .selected_text(crate::localization::text(&row.format))
-                                .show_ui(ui, |ui| {
-                                    for f in ChannelFormat::ALL {
-                                        ui.selectable_value(&mut row.format, f.label().to_string(), crate::localization::text(f.label()));
-                                    }
-                                })
-                                .response
-                                .accessible_name(crate::localization::text("Channel format")),
-                        )
-                    } else {
-                        ui.allocate_space(vec2(widths.format, ui.spacing().interact_size.y));
-                        None
-                    };
                     let kind = egui::ComboBox::from_id_salt("nt_kind")
                         .width(widths.kind)
-                        .selected_text(crate::localization::text(TrackKind::from_id(&row.kind).map_or("Audio Track", |k| k.label())))
+                        .selected_text(crate::localization::text(kind_label(&row.kind)))
                         .show_ui(ui, |ui| {
-                            let mut previous = None;
-                            for (group, k) in picker_kinds() {
-                                if previous.is_some_and(|p| p != group) {
-                                    ui.separator();
-                                }
-                                previous = Some(group);
-                                if ui.selectable_label(row.kind == k.id(), crate::localization::text(k.label())).clicked() {
+                            for (k, label, _) in KINDS {
+                                if ui.selectable_label(row.kind == k.id(), crate::localization::text(label)).clicked() {
                                     set_new_track_kind(&mut row.kind, &mut row.name, k);
                                 }
                             }
                         })
                         .response
                         .accessible_name(crate::localization::text("Track kind"));
-                    let timebase = if has_timebase(&row.kind) {
-                        ui.label(crate::localization::text("in"));
-                        Some(
-                            egui::ComboBox::from_id_salt("nt_tb")
-                                .width(widths.timebase)
-                                .selected_text(crate::localization::text(if row.timebase == "ticks" { "Ticks" } else { "Samples" }))
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut row.timebase, "samples".to_string(), crate::localization::text("Samples"));
-                                    ui.selectable_value(&mut row.timebase, "ticks".to_string(), crate::localization::text("Ticks"));
-                                })
-                                .response
-                                .accessible_name(crate::localization::text("Timebase")),
-                        )
-                    } else {
-                        ui.allocate_space(vec2(text_width(ui, crate::localization::text("in")), ui.spacing().interact_size.y));
-                        ui.allocate_space(vec2(widths.timebase, ui.spacing().interact_size.y));
-                        None
-                    };
                     let label = ui.label(crate::localization::text("Name:"));
                     let name = crate::widgets::named_text_field(
                         ui.add(egui::TextEdit::singleline(&mut row.name).id(id.with("name")).desired_width(NAME_WIDTH)).labelled_by(label.id),
                         crate::localization::text("Name:"),
                     );
-                    if format.iter().chain(timebase.iter()).chain([&kind, &name]).any(|r| r.clicked() || r.has_focus()) {
+                    if [&kind, &name].iter().any(|r| r.clicked() || r.has_focus()) {
                         self.active = index;
                     }
                     let size = vec2(ROW_BUTTON_WIDTH, ui.spacing().interact_size.y);
@@ -302,9 +241,7 @@ impl NewTracks {
 /// Measure all choices with the current UI font, rather than the selected label.
 struct RowWidths {
     count: f32,
-    format: f32,
     kind: f32,
-    timebase: f32,
 }
 
 impl RowWidths {
@@ -314,16 +251,14 @@ impl RowWidths {
             count: (styled_text_width(ui, "128", &ui.style().drag_value_text_style) + 2.0 * ui.spacing().button_padding.x)
                 .ceil()
                 .max(ui.spacing().interact_size.x),
-            format: combo_width(ui, ChannelFormat::ALL.iter().map(|f| f.label())),
-            kind: combo_width(ui, TrackKind::ALL.iter().map(|k| k.label())),
-            timebase: combo_width(ui, ["Samples", "Ticks"].into_iter()),
+            kind: combo_width(ui, KINDS.iter().map(|(_, label, _)| *label)),
         }
     }
 
     /// Returns the complete width required by one row, including labels and buttons.
     fn total(&self, ui: &Ui) -> f32 {
-        let labels: f32 = ["Create", "new", "in", "Name:"].iter().map(|s| text_width(ui, s)).sum();
-        labels + self.count + self.format + self.kind + self.timebase + NAME_WIDTH + 2.0 * ROW_BUTTON_WIDTH + 10.0 * ui.spacing().item_spacing.x + 8.0
+        let labels: f32 = ["Create", "Name:"].iter().map(|s| text_width(ui, s)).sum();
+        labels + self.count + self.kind + NAME_WIDTH + 2.0 * ROW_BUTTON_WIDTH + 7.0 * ui.spacing().item_spacing.x + 8.0
     }
 }
 
@@ -346,20 +281,10 @@ fn combo_width<'a>(ui: &Ui, labels: impl Iterator<Item = &'a str>) -> f32 {
 
 /// Changes kind and updates the default name without replacing a custom name.
 pub(crate) fn set_new_track_kind(kind: &mut String, name: &mut String, next: TrackKind) {
-    if TrackKind::from_id(kind).is_some_and(|old| name == old.default_name()) {
-        *name = next.default_name().to_string();
+    if default_name(kind).is_some_and(|old| name == old) {
+        *name = default_name(next.id()).unwrap_or(next.default_name()).to_string();
     }
     *kind = next.id().to_string();
-}
-
-/// Reports whether a track kind exposes a channel-format control.
-fn has_format(kind: &str) -> bool {
-    !matches!(TrackKind::from_id(kind), Some(TrackKind::Midi | TrackKind::Vca | TrackKind::Video))
-}
-
-/// Reports whether a track kind exposes a samples/ticks control.
-fn has_timebase(kind: &str) -> bool {
-    !matches!(TrackKind::from_id(kind), Some(TrackKind::Video))
 }
 
 /// Moves one position through a circular choice list in either direction.
@@ -413,157 +338,48 @@ mod tests {
         h.run_steps(4);
     }
 
-    /// The order and groups #2203 asks for, written out apart from `KIND_GROUPS`.
-    const EXPECTED_GROUPS: [&[TrackKind]; 3] = [
-        &[TrackKind::Folder],
-        &[TrackKind::Audio, TrackKind::Aux, TrackKind::Master, TrackKind::Midi, TrackKind::Instrument],
-        &[TrackKind::Vca, TrackKind::Video],
-    ];
-
-    /// Every kind in the expected order: the named groups, then any kind they leave out.
-    fn expected_order() -> Vec<TrackKind> {
-        let named = EXPECTED_GROUPS.concat();
-        let rest = TrackKind::ALL.into_iter().filter(|k| !named.contains(k));
-        named.iter().copied().chain(rest).collect()
-    }
-
-    /// The kind picker lists every kind exactly once, in the issue's order and groups.
+    /// The kind shortcut steps through the four kinds both ways, wrapping at the ends, and each
+    /// step gives the row that kind's default name.
     #[test]
-    fn kind_picker_lists_every_kind_once_in_the_issue_order_and_groups() {
-        let listed: Vec<TrackKind> = picker_kinds().map(|(_, k)| k).collect();
-        for k in TrackKind::ALL {
-            assert_eq!(listed.iter().filter(|other| **other == k).count(), 1, "{}", k.label());
-        }
-        assert_eq!(listed, expected_order());
-
-        // A new group starts exactly where the issue puts a separator.
-        let groups: Vec<usize> = picker_kinds().map(|(g, _)| g).collect();
-        let named = EXPECTED_GROUPS.iter().map(|g| g.len()).sum::<usize>();
-        let starts: Vec<usize> = (1..named).filter(|&i| groups[i] != groups[i - 1]).collect();
-        let expected_starts: Vec<usize> = EXPECTED_GROUPS
-            .iter()
-            .scan(0, |at, g| {
-                *at += g.len();
-                Some(*at)
-            })
-            .take(EXPECTED_GROUPS.len() - 1)
-            .collect();
-        assert_eq!(starts, expected_starts, "{groups:?}");
-    }
-
-    /// The open list draws the kinds top to bottom in the issue's order, with a separator's extra
-    /// space at each group boundary and none inside a group.
-    #[test]
-    fn open_kind_list_follows_the_order_with_separators_between_groups() {
+    fn kind_shortcut_cycles_the_four_kinds_both_ways() {
         let mut h = harness();
-        h.get_by_value("Audio Track").click();
-        h.run_steps(2);
-        let tops: Vec<f32> = EXPECTED_GROUPS.concat().iter().map(|k| h.get_by_role_and_label(Role::Button, k.label()).rect().min.y).collect();
-        let gaps: Vec<f32> = tops.windows(2).map(|w| w[1] - w[0]).collect();
-        assert!(gaps.iter().all(|g| *g > 0.0), "the list follows the order: {tops:?}");
-        let boundaries = [EXPECTED_GROUPS[0].len() - 1, EXPECTED_GROUPS[0].len() + EXPECTED_GROUPS[1].len() - 1];
-        let widest_inside = gaps.iter().enumerate().filter(|(i, _)| !boundaries.contains(i)).map(|(_, g)| *g).fold(0.0, f32::max);
-        for b in boundaries {
-            assert!(gaps[b] > widest_inside + 1.0, "a separator after {:?}: {gaps:?}", EXPECTED_GROUPS.concat()[b]);
-        }
-    }
-
-    /// The kind shortcut steps through every kind in the issue's order, both ways, wrapping at the
-    /// ends, and each step gives the row that kind's default name.
-    #[test]
-    fn kind_shortcut_cycles_every_kind_in_order_both_ways() {
-        let mut h = harness();
-        let order = expected_order();
-        let n = order.len();
-        let start = order.iter().position(|k| *k == TrackKind::Audio).unwrap();
+        let n = KINDS.len();
         let cmd = Modifiers { command: true, mac_cmd: true, ..Default::default() };
         for (key, step) in [(Key::ArrowDown, 1), (Key::ArrowUp, n - 1)] {
             for i in 1..=n {
                 chord(&mut h, cmd, key);
-                let want = order[(start + i * step) % n];
+                let (kind, _, name) = KINDS[(i * step) % n];
                 let row = &tracks(&h).rows[0];
-                assert_eq!((row.kind.as_str(), row.name.as_str()), (want.id(), want.default_name()), "{key:?} step {i}");
+                assert_eq!((row.kind.as_str(), row.name.as_str()), (kind.id(), name), "{key:?} step {i}");
             }
         }
     }
 
-    /// Every selectable label retains its column's maximum measured width.
+    /// The dialog has no channel-format or timebase field, and every kind is created stereo.
     #[test]
-    fn every_choice_keeps_the_same_field_widths_and_name_position() {
+    fn every_kind_is_created_stereo_without_a_format_field() {
         let mut h = harness();
-        let format = h.get_by_value("Mono").rect();
-        let kind = h.get_by_value("Audio Track").rect();
-        let timebase = h.get_by_value("Samples").rect();
-        let name = h.get_by_role_and_label(Role::TextInput, "Name:").rect();
-        assert!(name.width() >= NAME_WIDTH);
-        for f in ChannelFormat::ALL {
-            tracks_mut(&mut h).rows[0].format = f.label().to_string();
-            h.run_steps(2);
-            assert_eq!(h.get_by_value(f.label()).rect().width(), format.width(), "{}", f.label());
-            assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name:").rect(), name);
-        }
-        for k in TrackKind::ALL {
-            tracks_mut(&mut h).rows[0].kind = k.id().to_string();
-            h.run_steps(2);
-            assert_eq!(h.get_by_value(k.label()).rect().width(), kind.width(), "{}", k.label());
-            let current_name = h.get_by_role_and_label(Role::TextInput, "Name:").rect();
-            assert_eq!((current_name.min.x, current_name.width()), (name.min.x, name.width()));
-        }
-        tracks_mut(&mut h).rows[0].kind = "audio".to_string();
-        tracks_mut(&mut h).rows[0].timebase = "ticks".to_string();
-        tracks_mut(&mut h).rows[0].count = 128;
-        h.run_steps(2);
-        assert_eq!(h.get_by_value("Ticks").rect().width(), timebase.width());
-        assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name:").rect(), name);
-        h.ctx.global_style_mut(|s| s.drag_value_text_style = TextStyle::Heading);
-        tracks_mut(&mut h).rows[0].count = 1;
-        h.run_steps(4);
-        let larger_font_name = h.get_by_role_and_label(Role::TextInput, "Name:").rect();
-        tracks_mut(&mut h).rows[0].count = 128;
-        h.run_steps(2);
-        assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name:").rect(), larger_font_name);
-    }
-
-    /// Hidden controls retain their layout space for kinds that do not use them.
-    #[test]
-    fn inapplicable_fields_are_hidden_without_moving_the_other_columns() {
-        let mut h = harness();
-        let name = h.get_by_role_and_label(Role::TextInput, "Name:").rect();
-        let all_fields = h.get_all_by_role(Role::ComboBox).count();
-
-        for kind in [TrackKind::Midi, TrackKind::Vca] {
+        assert_eq!(h.get_all_by_role(Role::ComboBox).count(), 1, "only the kind picker");
+        for (kind, ..) in KINDS {
             tracks_mut(&mut h).rows[0].kind = kind.id().to_string();
             h.run_steps(2);
-            assert_eq!(h.get_all_by_role(Role::ComboBox).count(), all_fields - 1, "{}", kind.label());
-            let current_name = h.get_by_role_and_label(Role::TextInput, "Name:").rect();
-            assert_eq!((current_name.min.x, current_name.width()), (name.min.x, name.width()));
+            assert_eq!(h.get_all_by_role(Role::ComboBox).count(), 1, "{kind:?}");
+            assert_eq!(tracks(&h).rows[0].params()["format"], "stereo");
         }
-
-        tracks_mut(&mut h).rows[0].kind = TrackKind::Video.id().to_string();
-        h.run_steps(2);
-        assert_eq!(h.get_all_by_role(Role::ComboBox).count(), all_fields - 2);
-        let current_name = h.get_by_role_and_label(Role::TextInput, "Name:").rect();
-        assert_eq!((current_name.min.x, current_name.width()), (name.min.x, name.width()));
     }
 
-    /// Submitted rows omit controls that are hidden for their selected track kind.
+    /// The name field stays put whichever kind is chosen.
     #[test]
-    fn inapplicable_fields_are_omitted_from_row_parameters() {
-        let row = NewTrackRow {
-            count: 2,
-            format: "Stereo".into(),
-            kind: TrackKind::Midi.id().into(),
-            timebase: "ticks".into(),
-            name: "MIDI".into(),
-            ..NewTrackRow::default()
-        };
-        assert_eq!(row.params(), json!({"count": 2, "kind": "midi", "timebase": "ticks", "name": "MIDI"}));
-
-        let row = NewTrackRow { kind: TrackKind::Vca.id().into(), name: "VCA".into(), ..row };
-        assert_eq!(row.params(), json!({"count": 2, "kind": "vca", "timebase": "ticks", "name": "VCA"}));
-
-        let row = NewTrackRow { kind: TrackKind::Video.id().into(), name: "Video".into(), ..row };
-        assert_eq!(row.params(), json!({"count": 2, "kind": "video", "name": "Video"}));
+    fn every_kind_keeps_the_name_field_in_place() {
+        let mut h = harness();
+        let name = h.get_by_role_and_label(Role::TextInput, "Name:").rect();
+        for (kind, label, _) in KINDS {
+            tracks_mut(&mut h).rows[0].kind = kind.id().to_string();
+            h.run_steps(2);
+            assert!(h.query_by_value(label).is_some(), "{label}");
+            let current = h.get_by_role_and_label(Role::TextInput, "Name:").rect();
+            assert_eq!((current.min.x, current.width()), (name.min.x, name.width()), "{label}");
+        }
     }
 
     /// Both supported add/remove shortcut variants preserve independent row state.
@@ -582,7 +398,7 @@ mod tests {
             assert_eq!(tracks(&h).rows[0].count, 1);
             assert_eq!(tracks(&h).rows[0].name, "Dialogue");
             chord(&mut h, Modifiers { command: true, mac_cmd: true, ..Default::default() }, Key::ArrowDown);
-            assert_eq!(tracks(&h).rows[1].kind, "aux");
+            assert_eq!(tracks(&h).rows[1].kind, "instrument");
             assert_eq!(tracks(&h).rows[0].kind, "audio");
             chord(&mut h, row_chord, Key::ArrowUp);
             assert_eq!(tracks(&h).rows.len(), 1);
@@ -667,14 +483,9 @@ mod tests {
         h.run_steps(2);
         let cmd = Modifiers { command: true, mac_cmd: true, ..Default::default() };
         chord(&mut h, cmd, Key::ArrowDown);
-        chord(&mut h, cmd, Key::ArrowRight);
-        chord(&mut h, Modifiers { alt: true, ..cmd }, Key::ArrowUp);
         let rows = &tracks(&h).rows;
-        assert_eq!(
-            (&rows[0].kind, &rows[0].format, &rows[0].timebase, &rows[0].name),
-            (&"aux".to_string(), &"Stereo".to_string(), &"ticks".to_string(), &"Dialogue".to_string())
-        );
-        assert_eq!((&rows[1].kind, &rows[1].format, &rows[1].timebase), (&"audio".to_string(), &"Mono".to_string(), &"samples".to_string()));
+        assert_eq!((&rows[0].kind, &rows[0].name), (&"instrument".to_string(), &"Dialogue".to_string()));
+        assert_eq!(rows[1].kind, "audio");
         assert_eq!((rows[0].count, rows[1].count), (1, 1));
     }
 
@@ -686,7 +497,6 @@ mod tests {
         chord(&mut h, Modifiers { command: true, mac_cmd: true, shift: true, ctrl: true, ..Default::default() }, Key::ArrowDown);
         let row = &mut tracks_mut(&mut h).rows[1];
         row.kind = "aux".into();
-        row.format = "Stereo".into();
         row.name = "Reverb".into();
         chord(&mut h, Modifiers::NONE, Key::Enter);
         assert!(h.state().dialogs.open.is_none());

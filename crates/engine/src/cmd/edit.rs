@@ -175,7 +175,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move Clips",
             [],
             None,
-            "{clips?: [id], by?: samples, to?: position for the first clip that can move (Grid modes snap its sync point), track?: where the first clip's track goes; the others keep their distance}",
+            "{clips?: [id], by?: samples, to?: position for the first clip that can move (Grid modes snap its sync point), track?: where the first clip's track goes; the others keep their distance, copy?: false — leave a copy of each clip where it was}",
             has_selection,
             move_clips
         ),
@@ -1006,6 +1006,9 @@ fn move_clips(e: &mut Engine, p: &Value) -> Result<Value> {
     };
     let effective_delta = first.map_or(delta, |clip| delta.max(clip.start.saturating_neg()));
     let s = e.session_mut();
+    if bool_or(p, "copy", false) && (effective_delta != 0 || dest.iter().any(|(from, to)| from != to)) {
+        leave_copies(s, &ids);
+    }
     let n = if mode == EditMode::Shuffle {
         ops::shuffle_clips(s, &ids, delta, &dest).map_err(|why| bad("edit.move_clips", why))?
     } else if effective_delta == 0 && dest.iter().all(|(from, to)| from == to) {
@@ -1015,6 +1018,18 @@ fn move_clips(e: &mut Engine, p: &Value) -> Result<Value> {
     };
     s.edit.selected_clips = ids;
     Ok(json!({"moved": n, "by": if mode == EditMode::Shuffle { delta } else { effective_delta }}))
+}
+
+/// Put a copy of each clip, under a new id, where it is now, so moving the originals copies them.
+fn leave_copies(s: &mut Session, ids: &[ClipId]) {
+    let copies: Vec<(TrackId, Clip)> = ids.iter().filter_map(|c| s.find_clip(*c)).map(|(t, c)| (t, c.clone())).collect();
+    for (track, mut clip) in copies {
+        clip.id = s.new_clip_id();
+        if let Some(pl) = s.track_mut(track).and_then(|t| t.playlist_mut()) {
+            pl.clips.push(clip);
+            pl.sort();
+        }
+    }
 }
 
 fn trim_clip(e: &mut Engine, p: &Value) -> Result<Value> {

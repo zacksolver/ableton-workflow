@@ -72,6 +72,7 @@ pub(super) fn drive_drag(app: &mut SoundApp, ctx: &egui::Context) {
     }
     let Some(p) = p else { return };
     let at = sample_at(&s, tl, p.x).max(0);
+    let flip = snap_flip(app.ui.key_scheme, ctx);
     if super::gain_line::drive(app, &s, tl, p, at) {
         return;
     }
@@ -92,10 +93,10 @@ pub(super) fn drive_drag(app: &mut SoundApp, ctx: &egui::Context) {
                 drag.to = t2;
             }
             drag.plan = drag_plan(ctx, &s, app.engine.revision, &drag.clips, drag.group_companions, (drag.from, drag.to), drag.grab_at);
-            drag.delta = move_delta(&drag.plan, &s, drag.from, at - drag.grab_at, ctx.input(|i| i.modifiers.command));
+            drag.delta = move_delta(&drag.plan, &s, drag.from, at - drag.grab_at, flip);
         }
-        Some(Gesture::TrimStart { clip, to, .. }) => *to = trim_drag_snap(&s, *clip, at, true, ctx.input(|i| i.modifiers.command)),
-        Some(Gesture::TrimEnd { clip, to, .. }) => *to = trim_drag_snap(&s, *clip, at, false, ctx.input(|i| i.modifiers.command)),
+        Some(Gesture::TrimStart { clip, to, .. }) => *to = trim_drag_snap(&s, *clip, at, true, flip),
+        Some(Gesture::TrimEnd { clip, to, .. }) => *to = trim_drag_snap(&s, *clip, at, false, flip),
         Some(Gesture::MidiClip { to, .. }) => *to = at,
         Some(Gesture::Fade { clip, fade_in, to, .. }) => {
             if let Some(range) = s.find_clip(*clip).and_then(|(_, c)| fade_drag_range(c, *fade_in, at)) {
@@ -233,6 +234,17 @@ fn finish_drag(app: &mut SoundApp, s: &Session, tl: Rect, p: Option<Pos2>) {
         }
         _ => {}
     }
+}
+
+/// Whether the held modifier swaps Grid and Slip for this drag: Alt in the loop-based scheme
+/// (where Cmd/Ctrl copies instead), Cmd/Ctrl in the classic one.
+fn snap_flip(scheme: crate::preferences::KeyScheme, ctx: &egui::Context) -> bool {
+    ctx.input(|i| if scheme == crate::preferences::KeyScheme::Live { i.modifiers.alt } else { i.modifiers.command })
+}
+
+/// Whether a clip drag drops a copy: Cmd/Ctrl held in the loop-based scheme.
+fn drop_copies(app: &SoundApp) -> bool {
+    app.ui.key_scheme == crate::preferences::KeyScheme::Live && app.docking_context.as_ref().is_some_and(|c| c.input(|i| i.modifiers.command))
 }
 
 /// Grid snapping while dragging; holding Cmd/Ctrl swaps Grid and Slip.
@@ -395,6 +407,14 @@ fn drop_clips(app: &mut SoundApp, plan: &DragPlan, delta: Samples, from: TrackId
         return;
     }
     let spot = Spot::clips(s, grabbed_first(s, &plan.clips, from), (to != from).then_some(to), delta);
+    if drop_copies(app)
+        && s.edit.edit_mode != EditMode::Spot
+        && let Some((id, mut params)) = spot.as_ref().and_then(|spot| spot.command(s))
+    {
+        params["copy"] = serde_json::json!(true);
+        let _ = app.run(&id, params);
+        return;
+    }
     spot_or_run(app, spot);
 }
 

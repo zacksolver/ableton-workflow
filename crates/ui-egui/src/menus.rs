@@ -81,6 +81,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
     ("ui.language", "Language", "", None),
     ("ui.theme", "Appearance", "", None),
     ("ui.reduce_visual_effects", "Reduce Visual Effects", "", None),
+    ("ui.key_scheme", "Keyboard Scheme", "", None),
     ("ui.undo_levels", "Levels of Undo", "", None),
     ("ui.sends_default", "Sends Default to", "", None),
     ("ui.agent_settings", "Agent Settings", "", None),
@@ -886,6 +887,16 @@ pub fn run_ui_command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<
             };
             app.ui.reduce_visual_effects = mode;
             json!({"mode": mode.id()})
+        }
+        "ui.key_scheme" => {
+            let Some(scheme) = p.get("scheme").and_then(Value::as_str) else {
+                return Some(Ok(json!({"scheme": app.ui.key_scheme.id()})));
+            };
+            let Some(scheme) = crate::preferences::KeyScheme::parse(scheme) else {
+                return Some(Err(format!("unknown keyboard scheme `{scheme}` (live or classic)")));
+            };
+            app.ui.key_scheme = scheme;
+            json!({"scheme": scheme.id()})
         }
         "ui.undo_levels" => {
             if let Some(levels) = p.get("levels").and_then(Value::as_u64) {

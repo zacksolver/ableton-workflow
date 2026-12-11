@@ -15,7 +15,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "New...",
             ["Track"],
             Some("Cmd+Shift+N"),
-            "{count?: 1, format?: mono|stereo|5.1…, kind?: audio|aux|master|midi|instrument|vca|folder, name?, timebase?: samples|ticks, instrument?: plugin id, rows?: [objects with the same fields] (1–128 tracks total)}",
+            "{count?: 1, format?: mono|stereo|5.1…, kind?: audio|aux|master|midi|instrument|vca|folder, name?, timebase?: samples|ticks, instrument?: plugin id, rows?: [objects with the same fields] (1–128 tracks total), after?: track — insert below it, inside its folder (or inside it, when it is a folder)}",
             always,
             new_track
         ),
@@ -273,8 +273,35 @@ fn new_track(e: &mut Engine, p: &Value) -> Result<Value> {
     } else {
         new_track_row(e, p)?
     };
+    if let Some(after) = track_param(e, "track.new", p, "after")? {
+        insert_below(e.session_mut(), after, &ids);
+    }
     e.session_mut().edit.selected_tracks = ids.clone();
     Ok(json!({"tracks": ids}))
+}
+
+/// Move freshly created tracks to just below `after` (past its folder contents when it is a
+/// folder) and into the folder `after` belongs to, or into `after` itself when it is a folder,
+/// routing them to that folder's bus: a new track joins the group the selection is in.
+fn insert_below(s: &mut Session, after: TrackId, ids: &[TrackId]) {
+    let Some(anchor) = s.track(after) else { return };
+    let folder = if anchor.is_folder() { Some(after) } else { anchor.folder };
+    let bus = folder.and_then(|f| folder_bus(s, f));
+    let moved: Vec<Track> = s.tracks.iter().filter(|t| ids.contains(&t.id)).cloned().collect();
+    s.tracks.retain(|t| !ids.contains(&t.id));
+    let Some(mut at) = s.track_index(after).map(|i| i + 1) else { return };
+    while s.tracks.get(at).is_some_and(|t| in_folder(s, t.id, after)) {
+        at += 1;
+    }
+    for (offset, mut track) in moved.into_iter().enumerate() {
+        track.folder = folder;
+        if let Some(bus) = &bus
+            && track.mixer.output == Route::Main
+        {
+            track.mixer.output = bus.clone();
+        }
+        s.tracks.insert((at + offset).min(s.tracks.len()), track);
+    }
 }
 
 /// All rows run inside one command, so failures roll back and Undo covers the whole creation.

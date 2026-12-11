@@ -1049,11 +1049,11 @@ mod tests {
     }
 
     /// Returns every editable value from the active New Tracks row.
-    fn track_fields(app: &SoundApp) -> (u32, &str, &str, &str, &str) {
+    fn track_fields(app: &SoundApp) -> (u32, &str, &str) {
         match app.dialogs.open.as_ref().unwrap() {
             Dialog::NewTracks(tracks) => {
                 let row = tracks.active_row().unwrap();
-                (row.count, &row.format, &row.kind, &row.timebase, &row.name)
+                (row.count, &row.kind, &row.name)
             }
             other => panic!("unexpected dialog: {other:?}"),
         }
@@ -1081,40 +1081,20 @@ mod tests {
         assert_eq!(track_fields(&app).0, 1);
     }
 
-    /// macOS command-arrow families edit format, type and timebase without changing count.
+    /// macOS command-arrows step the track kind without changing the count.
     #[test]
-    fn new_tracks_mac_chords_change_settings_without_changing_count() {
+    fn new_tracks_mac_chords_change_kind_without_changing_count() {
         for ctrl in [false, true] {
             let (ctx, mut app) = tracks_dialog(egui::os::OperatingSystem::Mac);
             let cmd = egui::Modifiers { command: true, mac_cmd: true, ctrl, ..Default::default() };
-            dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowRight, cmd)]);
-            assert_eq!(track_fields(&app), (1, "Stereo", "audio", "samples", "Audio"));
-            dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowLeft, cmd)]);
-            assert_eq!(track_fields(&app).1, "Mono");
-            dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowLeft, cmd)]);
-            assert_eq!(track_fields(&app).1, soundcraft_model::ChannelFormat::ALL.last().unwrap().label());
-            dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowRight, cmd)]);
             dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowDown, cmd)]);
-            assert_eq!(track_fields(&app), (1, "Mono", "aux", "samples", "Aux"));
+            assert_eq!(track_fields(&app), (1, "instrument", "MIDI"));
             dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowUp, cmd)]);
-            assert_eq!(track_fields(&app).2, "audio");
-            // The type list starts with the folder and wraps from it to the last type.
+            assert_eq!(track_fields(&app), (1, "audio", "Audio"));
+            // The list wraps from the first kind to the last.
             dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowUp, cmd)]);
-            assert_eq!(track_fields(&app).2, "folder");
-            dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowUp, cmd)]);
-            assert_eq!(track_fields(&app).2, "video");
-            dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowDown, cmd)]);
-            dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowDown, cmd)]);
-            assert_eq!(track_fields(&app).4, "Audio");
+            assert_eq!(track_fields(&app), (1, "folder", "Group"));
             assert!(app.engine.session().tracks.is_empty());
-        }
-        let (ctx, mut app) = tracks_dialog(egui::os::OperatingSystem::Mac);
-        let cmd_alt = egui::Modifiers { command: true, mac_cmd: true, alt: true, ..Default::default() };
-        for (arrow, expected) in [(egui::Key::ArrowDown, "ticks"), (egui::Key::ArrowUp, "samples")] {
-            dialog_frame(&ctx, &mut app, vec![key(arrow, cmd_alt)]);
-            assert_eq!(track_fields(&app).3, expected);
-            assert_eq!(track_fields(&app).0, 1);
-            assert_eq!(track_fields(&app).2, "audio");
         }
     }
 
@@ -1127,11 +1107,11 @@ mod tests {
         }
         let cmd = egui::Modifiers { command: true, mac_cmd: true, ..Default::default() };
         dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowDown, cmd)]);
-        assert_eq!(track_fields(&app).4, "Dialogue cinema");
+        assert_eq!(track_fields(&app).2, "Dialogue cinema");
         let mut kind = "audio".to_string();
         let mut name = "Audio".to_string();
         set_new_track_kind(&mut kind, &mut name, soundcraft_model::TrackKind::Instrument);
-        assert_eq!(name, "Inst");
+        assert_eq!(name, "MIDI");
         name = "Foley".to_string();
         set_new_track_kind(&mut kind, &mut name, soundcraft_model::TrackKind::Aux);
         assert_eq!(name, "Foley");
@@ -1220,20 +1200,10 @@ mod tests {
             let (ctx, mut app) = tracks_dialog(os);
             let ctrl = egui::Modifiers { command: true, ctrl: true, ..Default::default() };
 
-            dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowRight, ctrl)]);
-            assert_eq!(track_fields(&app).1, "Stereo");
-            dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowLeft, ctrl)]);
-            assert_eq!(track_fields(&app).1, "Mono");
             dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowDown, ctrl)]);
-            assert_eq!(track_fields(&app).2, "aux");
+            assert_eq!(track_fields(&app).1, "instrument");
             dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowUp, ctrl)]);
-            assert_eq!(track_fields(&app).2, "audio");
-
-            let ctrl_alt = egui::Modifiers { alt: true, ..ctrl };
-            dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowDown, ctrl_alt)]);
-            assert_eq!(track_fields(&app).3, "ticks");
-            dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowUp, ctrl_alt)]);
-            assert_eq!(track_fields(&app).3, "samples");
+            assert_eq!(track_fields(&app).1, "audio");
 
             for alt in [false, true] {
                 let rows = egui::Modifiers { shift: true, alt, ..ctrl };
@@ -1244,13 +1214,6 @@ mod tests {
                 let Some(Dialog::NewTracks(tracks)) = &app.dialogs.open else { panic!("missing dialog") };
                 assert_eq!(tracks.rows.len(), 1);
             }
-
-            let Some(Dialog::NewTracks(tracks)) = &mut app.dialogs.open else { panic!("missing dialog") };
-            tracks.rows[0].kind = "video".into();
-            tracks.rows[0].timebase = "ticks".into();
-            dialog_frame(&ctx, &mut app, vec![key(egui::Key::ArrowRight, ctrl), key(egui::Key::ArrowUp, ctrl_alt)]);
-            assert_eq!(track_fields(&app).1, "Mono", "Video has no format control");
-            assert_eq!(track_fields(&app).3, "ticks", "Video has no timebase control");
         }
     }
 

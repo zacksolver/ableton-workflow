@@ -953,6 +953,18 @@ pub fn shortcuts_window(app: &mut SoundApp, ctx: &egui::Context) {
     let mac = ctx.os().is_mac();
     win(ctx, &mut open, "Keyboard Shortcuts", vec2(520.0, 480.0), |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
+            if app.ui.key_scheme == crate::preferences::KeyScheme::Live {
+                ui.strong(crate::localization::text("Loop-based keys (Preferences › Operation › Keyboard Scheme)"));
+                egui::Grid::new("sc_live").num_columns(2).striped(true).show(ui, |ui| {
+                    for (shortcut, what) in crate::live_keys::KEYS {
+                        ui.label(egui::RichText::new(crate::shortcuts::display_shortcut(shortcut, mac)).font(mono(11.0)));
+                        ui.label(crate::localization::text(what));
+                        ui.end_row();
+                    }
+                });
+                ui.separator();
+                ui.strong(crate::localization::text("Other keys"));
+            }
             egui::Grid::new("sc").num_columns(3).striped(true).show(ui, |ui| {
                 let engine = soundcraft_engine::command_specs().iter().map(|c| (c.shortcut, c.label, c.menu.join(" › ")));
                 let windows = crate::menus::UI_COMMANDS.iter().map(|c| (c.3, c.1, c.2.replace(" > ", " › ")));

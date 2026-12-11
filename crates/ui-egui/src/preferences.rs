@@ -76,6 +76,42 @@ impl ReduceVisualEffects {
     }
 }
 
+/// Which keys and editing defaults the app uses (Operation › Keyboard Scheme).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyScheme {
+    /// Loop-based: single keys and chords of a loop-based, single-window DAW (see `live_keys`).
+    #[default]
+    Live,
+    /// The classic post-production keys: F-key tools and edit modes, Commands Focus.
+    Classic,
+}
+
+impl KeyScheme {
+    pub const ALL: [Self; 2] = [Self::Live, Self::Classic];
+
+    /// Returns the text shown for this scheme in preference selectors.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Live => "Loop-Based",
+            Self::Classic => "Classic",
+        }
+    }
+
+    /// Returns the stable command and persistence identifier for this scheme.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Live => "live",
+            Self::Classic => "classic",
+        }
+    }
+
+    /// Parses a command or persistence identifier into a scheme.
+    pub fn parse(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.id() == id)
+    }
+}
+
 /// The level a send made in the Mix window starts at (Mixing › Sends Default to).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SendsDefault {
@@ -178,10 +214,12 @@ struct PreferencesDraft {
     reduce_visual_effects: ReduceVisualEffects,
     undo_levels: usize,
     sends_default: SendsDefault,
+    key_scheme: KeyScheme,
     theme_edited: bool,
     reduce_visual_effects_edited: bool,
     undo_levels_edited: bool,
     sends_default_edited: bool,
+    key_scheme_edited: bool,
 }
 
 impl PreferencesDraft {
@@ -192,10 +230,12 @@ impl PreferencesDraft {
             reduce_visual_effects: app.ui.reduce_visual_effects,
             undo_levels: app.ui.undo_levels,
             sends_default: app.ui.sends_default,
+            key_scheme: app.ui.key_scheme,
             theme_edited: false,
             reduce_visual_effects_edited: false,
             undo_levels_edited: false,
             sends_default_edited: false,
+            key_scheme_edited: false,
         }
     }
 
@@ -213,6 +253,9 @@ impl PreferencesDraft {
         if !self.sends_default_edited {
             self.sends_default = app.ui.sends_default;
         }
+        if !self.key_scheme_edited {
+            self.key_scheme = app.ui.key_scheme;
+        }
     }
 
     /// Remembers which values the user changed during the current UI frame.
@@ -221,6 +264,7 @@ impl PreferencesDraft {
         self.reduce_visual_effects_edited |= self.reduce_visual_effects != before.reduce_visual_effects;
         self.undo_levels_edited |= self.undo_levels != before.undo_levels;
         self.sends_default_edited |= self.sends_default != before.sends_default;
+        self.key_scheme_edited |= self.key_scheme != before.key_scheme;
     }
 }
 
@@ -254,6 +298,7 @@ enum Control {
     ReduceVisualEffects,
     UndoLevels,
     SendsDefault,
+    KeyScheme,
 }
 
 impl Control {
@@ -270,6 +315,7 @@ impl Control {
             Self::ReduceVisualEffects => "Reduce Visual Effects",
             Self::UndoLevels => "Levels of Undo",
             Self::SendsDefault => "Sends Default to",
+            Self::KeyScheme => "Keyboard Scheme",
         }
     }
 
@@ -285,6 +331,10 @@ impl Control {
             Self::ReduceVisualEffects => {
                 let modes = ReduceVisualEffects::ALL.map(|mode| both(mode.label())).join(" ");
                 format!("{} {modes}", both(self.label()))
+            }
+            Self::KeyScheme => {
+                let schemes = KeyScheme::ALL.map(|scheme| both(scheme.label())).join(" ");
+                format!("{} {schemes}", both(self.label()))
             }
             Self::SendsDefault => {
                 let levels = SendsDefault::ALL.map(|level| both(level.label())).join(" ");
@@ -354,6 +404,7 @@ const DISPLAY: &[Section] = &[
 ];
 
 const OPERATION: &[Section] = &[
+    Section { title: "Keyboard", controls: &[Control::KeyScheme] },
     Section {
         title: "Transport",
         controls: &[
@@ -898,6 +949,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
             let _ = app.run("ui.reduce_visual_effects", json!({"mode": draft.reduce_visual_effects.id()}));
             let _ = app.run("ui.undo_levels", json!({"levels": draft.undo_levels}));
             let _ = app.run("ui.sends_default", json!({"level": draft.sends_default.id()}));
+            let _ = app.run("ui.key_scheme", json!({"scheme": draft.key_scheme.id()}));
             open = false;
             app.preferences.discard_draft();
         }
@@ -1136,6 +1188,13 @@ fn control_ui(ui: &mut egui::Ui, page: PreferencesPage, section: &str, index: us
                     }
                 },
             );
+        }
+        Control::KeyScheme => {
+            egui::ComboBox::new(id, label("Keyboard Scheme")).selected_text(crate::localization::text(draft.key_scheme.label())).show_ui(ui, |ui| {
+                for scheme in KeyScheme::ALL {
+                    ui.selectable_value(&mut draft.key_scheme, scheme, crate::localization::text(scheme.label()));
+                }
+            });
         }
         Control::Check(text) => {
             let mut value = false;

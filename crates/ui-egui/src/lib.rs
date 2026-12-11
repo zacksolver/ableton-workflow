@@ -28,6 +28,7 @@ pub mod fonts;
 pub mod framework;
 pub mod icons;
 pub mod import;
+pub mod live_keys;
 pub mod localization;
 pub mod menus;
 pub mod mix_window;
@@ -151,6 +152,8 @@ pub struct UiState {
     pub preferences_page: preferences::PreferencesPage,
     pub preferences_window_pos: Option<[f32; 2]>,
     pub reduce_visual_effects: preferences::ReduceVisualEffects,
+    /// The keys and editing defaults (`ui.key_scheme`): loop-based unless set to classic.
+    pub key_scheme: preferences::KeyScheme,
     pub undo_levels: usize,
     /// The level a send made in the Mix window starts at (Preferences › Mixing).
     pub sends_default: preferences::SendsDefault,
@@ -231,6 +234,7 @@ impl Default for UiState {
             preferences_page: preferences::PreferencesPage::default(),
             preferences_window_pos: None,
             reduce_visual_effects: preferences::ReduceVisualEffects::default(),
+            key_scheme: preferences::KeyScheme::default(),
             undo_levels: 64,
             sends_default: preferences::SendsDefault::default(),
             audio: soundcraft_playback::AudioConfig::default(),
