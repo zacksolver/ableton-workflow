@@ -232,7 +232,7 @@ impl Recorder {
     pub fn open_with(audio: &crate::AudioConfig) -> Result<Recorder, String> {
         use cpal::traits::{DeviceTrait, StreamTrait};
         let host = crate::devices::host(audio);
-        let device = crate::devices::device(&host, audio.input.as_deref(), false).ok_or("no audio input device")?;
+        let device = crate::devices::input_device(&host, audio.input.as_deref()).ok_or("no audio input device")?;
         let name = crate::devices::device_name(&device).unwrap_or_else(|| "Input".into());
         // At the chosen rate when the device offers it, so input and output run together: the
         // best format first, then the most channels.
@@ -767,7 +767,13 @@ pub struct InputRing {
     rate: u32,
     /// Most samples kept: half a second of input, or 24 000 frames when the rate is unknown.
     cap: usize,
+    /// Each input channel's peak since [`InputRing::take_peaks`] last read it (f32 bits; a larger
+    /// non-negative float has larger bits), for the first [`PEAK_CHANNELS`] channels.
+    peaks: [std::sync::atomic::AtomicU32; PEAK_CHANNELS],
 }
+
+/// Input channels whose level [`InputRing::take_peaks`] reports.
+pub const PEAK_CHANNELS: usize = 32;
 
 impl InputRing {
     pub fn new(channels: usize, rate: u32) -> Arc<InputRing> {
@@ -778,16 +784,29 @@ impl InputRing {
             channels: std::sync::atomic::AtomicUsize::new(ch),
             rate,
             cap: frames * ch,
+            peaks: std::array::from_fn(|_| std::sync::atomic::AtomicU32::new(0)),
         })
     }
 
     pub fn push(&self, samples: &[f32]) {
+        let ch = self.channels.load(Ordering::Relaxed).max(1);
+        for (i, x) in samples.iter().enumerate() {
+            if let Some(peak) = self.peaks.get(i % ch) {
+                peak.fetch_max(finite(*x).abs().to_bits(), Ordering::Relaxed);
+            }
+        }
         if let Ok(mut s) = self.state.try_lock() {
             s.data.extend(samples.iter().copied().map(finite));
             while s.data.len() > self.cap {
                 s.data.pop_front();
             }
         }
+    }
+
+    /// Each input channel's peak level since the last call (0.0–1.0 and above), then starts over.
+    pub fn take_peaks(&self) -> Vec<f32> {
+        let ch = self.channels.load(Ordering::Relaxed).clamp(1, PEAK_CHANNELS);
+        self.peaks.iter().take(ch).map(|p| f32::from_bits(p.swap(0, Ordering::Relaxed))).collect()
     }
 
     /// Fill `out` (planar, at `session_rate`) with up to `frames` frames, converting from the
@@ -825,6 +844,18 @@ impl InputRing {
 #[cfg(test)]
 mod ring_tests {
     use super::InputRing;
+
+    /// The peaks tell the channels apart (a guitar on input 2, a quiet mic on input 1) and start
+    /// over once read, so a later reading shows what plays now.
+    #[test]
+    fn peaks_are_per_channel_and_start_over_when_read() {
+        let ring = InputRing::new(2, 48_000);
+        ring.push(&[0.001, 0.3, -0.002, -0.6]);
+        let peaks = ring.take_peaks();
+        assert_eq!(peaks.len(), 2);
+        assert!(peaks[1] > peaks[0] * 10.0, "{peaks:?}");
+        assert!(ring.take_peaks().iter().all(|p| *p < peaks[0]), "read peaks start over");
+    }
 
     /// A 1 kHz sine recorded at 16 kHz must come out as a 1 kHz sine at 48 kHz, across calls.
     #[test]

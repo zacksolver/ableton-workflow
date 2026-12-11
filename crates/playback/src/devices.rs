@@ -175,6 +175,65 @@ pub(crate) fn device(host: &cpal::Host, name: Option<&str>, output: bool) -> Opt
     if output { host.default_output_device() } else { host.default_input_device() }
 }
 
+/// The input device to record from: the named one when the user chose one, else a connected
+/// audio interface, else the system default. Plugging an interface in is then enough to record
+/// from it, even where the system keeps the built-in microphone as its default input.
+pub(crate) fn input_device(host: &cpal::Host, name: Option<&str>) -> Option<cpal::Device> {
+    if name.is_some() {
+        return device(host, name, false);
+    }
+    let found = host.input_devices().ok().and_then(|ds| {
+        let ds: Vec<cpal::Device> = ds.collect();
+        let seen: Vec<(String, u16)> = ds
+            .iter()
+            .map(|d| {
+                let channels = d.supported_input_configs().map(|cs| cs.map(|c| c.channels()).max().unwrap_or(0)).unwrap_or(0);
+                (device_name(d).unwrap_or_default(), channels)
+            })
+            .collect();
+        pick_interface(&seen).and_then(|i| ds.into_iter().nth(i))
+    });
+    found.or_else(|| host.default_input_device())
+}
+
+/// Which of the input devices (name, most channels) is an external audio interface, if any. The
+/// interface's own channel count wins over the wide views a sound server or an ALSA plug layer
+/// offers of the same card (they claim up to 64 channels), so its inputs keep their numbers.
+fn pick_interface(devices: &[(String, u16)]) -> Option<usize> {
+    const EXTERNAL: [&str; 3] = ["usb", "thunderbolt", "firewire"];
+    const VIRTUAL: [&str; 4] = ["pipewire", "pulse", "default", "discard"];
+    devices
+        .iter()
+        .enumerate()
+        .filter(|(_, (name, channels))| {
+            let n = name.to_lowercase();
+            *channels > 0 && EXTERNAL.iter().any(|w| n.contains(w)) && !VIRTUAL.iter().any(|w| n.contains(w))
+        })
+        .min_by_key(|(_, (_, channels))| *channels)
+        .map(|(i, _)| i)
+}
+
+#[cfg(test)]
+mod interface_tests {
+    use super::pick_interface;
+
+    #[test]
+    fn a_connected_interface_is_preferred_over_built_in_and_server_inputs() {
+        let seen: Vec<(String, u16)> = [
+            ("Discard all samples (playback) or generate zero samples (capture)", 64),
+            ("PipeWire Sound Server", 64),
+            ("HD-Audio Generic, ALC295 Analog", 64),
+            ("Scarlett Solo USB, USB Audio", 64),
+            ("Scarlett Solo USB, USB Audio", 2),
+        ]
+        .into_iter()
+        .map(|(n, c)| (n.to_string(), c))
+        .collect();
+        assert_eq!(pick_interface(&seen), Some(4), "the interface's own two inputs, not a 64-channel plug view");
+        assert_eq!(pick_interface(&seen[..3]), None, "without an interface the system default is used");
+    }
+}
+
 /// Why the device does not run at the chosen buffer size, when it does not. `running` is the
 /// size the open stream reports it runs at, when it reports one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

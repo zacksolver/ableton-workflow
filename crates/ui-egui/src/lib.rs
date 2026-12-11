@@ -29,6 +29,7 @@ pub mod fonts;
 pub mod framework;
 pub mod icons;
 pub mod import;
+mod input_track;
 pub mod live_keys;
 pub mod localization;
 pub mod menus;
@@ -514,6 +515,8 @@ pub struct SoundApp {
     pub sample_drop_targets: Vec<(egui::Rect, TrackId, Option<usize>)>,
     /// Record-arm following the selection ([`arm_follow`]).
     arm_follow: arm_follow::ArmFollow,
+    /// New Track from Audio Input listening for the input that plays ([`input_track`]).
+    input_listen: Option<input_track::Listen>,
     /// Files dropped on the window, captured at the start of the UI pass before the font gate.
     pending_drops: Vec<(egui::DroppedFileHandle, Option<egui::Pos2>)>,
     /// Dropped files the side panels did not claim, for the native/browser shell to open or import.

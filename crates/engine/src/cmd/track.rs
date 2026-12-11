@@ -19,6 +19,15 @@ pub fn specs() -> Vec<CommandSpec> {
             always,
             new_track
         ),
+        cmd!(
+            "track.new_from_input",
+            "New Track from Audio Input",
+            ["Track"],
+            None,
+            "{input?: In 1 (hardware input, e.g. In 2 for an interface's instrument jack, or In 1-2), name?, after?: track} — a mono (or, for a pair, stereo) audio track on that input, record-armed and monitored, so playing is heard at once → {tracks, input}",
+            always,
+            new_from_input
+        ),
         cmd!("track.group", "Group...", ["Track"], Some("Cmd+G"), "{name?, tracks?, edit?: true, mix?: true}", has_selection, group),
         cmd!("track.ungroup", "Delete Group", [], None, "{group: id|name}", always, delete_group),
         cmd!("track.group_toggle", "Toggle Group Active", [], None, "{group: id|name}", always, toggle_group),
@@ -305,6 +314,45 @@ fn insert_below(s: &mut Session, after: TrackId, ids: &[TrackId]) {
 }
 
 /// All rows run inside one command, so failures roll back and Undo covers the whole creation.
+/// `track.new_from_input`: an audio track that records and monitors one hardware input.
+fn new_from_input(e: &mut Engine, p: &Value) -> Result<Value> {
+    let input = str_param(p, "input").unwrap_or("In 1").trim().to_string();
+    let channels = input
+        .strip_prefix("In ")
+        .and_then(|n| match n.split_once('-') {
+            None => n.parse::<usize>().ok().filter(|n| *n >= 1).map(|_| 1),
+            Some((a, b)) => match (a.parse::<usize>(), b.parse::<usize>()) {
+                (Ok(a), Ok(b)) if a >= 1 && b > a => Some(b - a + 1),
+                _ => None,
+            },
+        })
+        .ok_or_else(|| bad("track.new_from_input", format!("`input` must be a hardware input such as In 2 or In 1-2, not `{input}`")))?;
+    let format = if channels == 1 {
+        "mono"
+    } else if channels == 2 {
+        "stereo"
+    } else {
+        return Err(bad("track.new_from_input", "`input` takes one input or a pair"));
+    };
+    let name = str_param(p, "name").map_or_else(|| input.replacen("In ", "Input ", 1), str::to_string);
+    let mut row = json!({"kind": "audio", "format": format, "name": name});
+    if let Some(after) = p.get("after") {
+        row["after"] = after.clone();
+    }
+    let made = new_track(e, &row)?;
+    let ids: Vec<TrackId> = serde_json::from_value(made["tracks"].clone()).map_err(|err| bad("track.new_from_input", err.to_string()))?;
+    for id in &ids {
+        if let Some(t) = e.session_mut().track_mut(*id) {
+            t.mixer.input = Route::Hardware(input.clone());
+        }
+        if let Some(t) = e.runtime_session_mut().track_mut(*id) {
+            t.mixer.record_arm = true;
+            t.mixer.input_monitor = true;
+        }
+    }
+    Ok(json!({"tracks": ids, "input": input}))
+}
+
 fn new_track_row(e: &mut Engine, p: &Value) -> Result<Vec<TrackId>> {
     let count = i64_or(p, "count", 1).clamp(1, 128);
     let kind = match str_param(p, "kind") {

@@ -610,6 +610,10 @@ pub fn invoke_menu(app: &mut SoundApp, id: &str, path: &str) {
         let _ = crate::aaf_import::command(app, &json!({}));
         return;
     }
+    if id == "track.new_from_input" {
+        crate::input_track::start(app);
+        return;
+    }
     if id == "setup.preferences" {
         let _ = app.run(id, json!({"value": true}));
         return;

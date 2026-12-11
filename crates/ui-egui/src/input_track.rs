@@ -1,0 +1,115 @@
+//! New Track from Audio Input, from the menu or a key: open the audio input, listen for a moment,
+//! and make a track on the input that is playing (a guitar on an interface's instrument jack, say),
+//! armed and monitored so it is heard at once. The track itself comes from the engine command
+//! `track.new_from_input`, which CLI and MCP clients call with the input they want.
+
+use crate::SoundApp;
+use serde_json::json;
+use soundcraft_model::TrackId;
+
+/// How long to listen, once the input sends audio, before choosing the input.
+const LISTEN_SECS: f64 = 0.5;
+/// How long to wait for a just-opened input to send anything at all.
+const GIVE_UP_SECS: f64 = 2.0;
+/// Below this peak (about -80 dBFS) an input carries nothing, so input 1 is used.
+const SILENT: f32 = 1e-4;
+
+/// A New Track from Audio Input waiting for the input levels.
+#[derive(Debug, Default)]
+pub(crate) struct Listen {
+    /// When the request was first seen, when listening ends (set once audio arrives), and the
+    /// loudest each input has been.
+    started: Option<f64>,
+    until: Option<f64>,
+    peaks: Vec<f32>,
+    /// Where the track goes: below this one.
+    after: Option<TrackId>,
+}
+
+/// Starts New Track from Audio Input: the track is made once the input has been heard.
+pub(crate) fn start(app: &mut SoundApp) {
+    app.ensure_input();
+    let after = {
+        let s = app.engine.session();
+        s.tracks.iter().rev().find(|t| s.edit.selected_tracks.contains(&t.id)).map(|t| t.id)
+    };
+    match &app.recorder {
+        Some(r) => {
+            // Forget what played before the request.
+            r.monitor.take_peaks();
+            app.input_listen = Some(Listen { after, ..Listen::default() });
+            app.ui.status = crate::localized_format!("Listening for the input you play…");
+        }
+        // No input device: make the track anyway, on input 1; the status already says why.
+        None => make(app, 1, after),
+    }
+}
+
+/// Each frame: gathers the input levels and, once the time is up, makes the track.
+pub(crate) fn step(app: &mut SoundApp, ctx: &egui::Context) {
+    let Some(listen) = &mut app.input_listen else { return };
+    let Some(r) = &app.recorder else {
+        let after = listen.after;
+        app.input_listen = None;
+        make(app, 1, after);
+        return;
+    };
+    let now = ctx.input(|i| i.time);
+    let started = *listen.started.get_or_insert(now);
+    let peaks = r.monitor.take_peaks();
+    // A device that has just opened can take a moment to send its first block (all zeros
+    // until then); the time to listen counts from there.
+    if listen.until.is_none() && peaks.iter().any(|p| *p > 0.0) {
+        listen.until = Some(now + LISTEN_SECS);
+    }
+    for (i, p) in peaks.into_iter().enumerate() {
+        if listen.peaks.len() <= i {
+            listen.peaks.resize(i + 1, 0.0);
+        }
+        listen.peaks[i] = listen.peaks[i].max(p);
+    }
+    if now < listen.until.unwrap_or(started + GIVE_UP_SECS) {
+        ctx.request_repaint_after_secs(0.05);
+        return;
+    }
+    let (input, after) = (loudest(&listen.peaks), listen.after);
+    log::info!("new track from input: input peaks {:?}, chose input {input}", listen.peaks);
+    app.input_listen = None;
+    make(app, input, after);
+}
+
+/// The 1-based input that carries the most signal, else input 1.
+fn loudest(peaks: &[f32]) -> usize {
+    peaks.iter().enumerate().filter(|(_, p)| **p > SILENT).max_by(|a, b| a.1.total_cmp(b.1)).map_or(1, |(i, _)| i + 1)
+}
+
+fn make(app: &mut SoundApp, input: usize, after: Option<TrackId>) {
+    let mut p = json!({"input": format!("In {input}")});
+    if let Some(after) = after {
+        p["after"] = json!(after.0);
+    }
+    app.ui.status = match app.run("track.new_from_input", p) {
+        Ok(_) => {
+            let device = app.recorder.as_ref().map(|r| r.device_name.clone()).unwrap_or_default();
+            crate::localized_format!(
+                "New track on input {input} of {device}: armed and monitored. Choose another input on its input selector.",
+                input = input,
+                device = device
+            )
+        }
+        Err(e) => crate::localization::error_text(&e),
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loudest;
+
+    #[test]
+    fn the_input_that_plays_is_chosen_and_silence_means_input_one() {
+        assert_eq!(loudest(&[0.00002, 0.0017]), 2, "a guitar's hum on the instrument jack beats a quiet mic");
+        assert_eq!(loudest(&[0.4, 0.002]), 1);
+        assert_eq!(loudest(&[0.0, 0.00001]), 1, "nothing plays");
+        assert_eq!(loudest(&[]), 1);
+    }
+}

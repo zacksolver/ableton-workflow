@@ -14,6 +14,7 @@ mod midi_offset;
 mod min_secs_with_timecode_counter;
 mod mix_required_params;
 mod move_clips_copy;
+mod new_track_from_input;
 mod new_track_into_group;
 mod new_track_rows;
 mod processing_keeps_crossfades;

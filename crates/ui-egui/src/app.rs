@@ -93,6 +93,7 @@ impl SoundApp {
             wants_keyboard: false,
             sample_drop_targets: Vec::new(),
             arm_follow: Default::default(),
+            input_listen: None,
             pending_drops: Vec::new(),
             host_drops: Vec::new(),
             sample_reads: Vec::new(),
@@ -210,6 +211,7 @@ impl SoundApp {
             self.theme_applied = Some(light);
         }
         crate::arm_follow::follow(self);
+        crate::input_track::step(self, ctx);
         // A logic-only tick while hidden gets no fresh events: `ctx.input` still says what the last
         // completed pass saw. Do not let that stale pointer/keyboard state keep writing automation
         // or hold a transient fader gesture (loss of visibility cancels a Touch drag by design).

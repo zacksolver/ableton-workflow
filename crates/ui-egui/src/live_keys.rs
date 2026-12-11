@@ -196,6 +196,7 @@ fn tracks(app: &mut SoundApp, key: Key, c: &Chord) -> bool {
         Key::T if c.cmd_shift => new_track(app, "instrument", "MIDI"),
         Key::T if c.cmd_alt => new_track(app, "aux", "Return"),
         Key::D if c.cmd_alt => new_kit(app),
+        Key::I if c.cmd_alt => crate::input_track::start(app),
         Key::G if c.cmd => group(app),
         Key::G if c.cmd_shift => ungroup(app),
         Key::S if c.plain => run(app, "mix.solo", json!({})),
@@ -225,7 +226,7 @@ fn grid_and_zoom(app: &mut SoundApp, key: Key, c: &Chord) -> bool {
 }
 
 /// One line per key for Setup › Keyboard Shortcuts while this scheme is on.
-pub const KEYS: [(&str, &str); 43] = [
+pub const KEYS: [(&str, &str); 44] = [
     ("Space", "Play / Stop"),
     ("Shift+Space", "Continue playback"),
     ("Cmd+Space", "Play the selection"),
@@ -254,6 +255,7 @@ pub const KEYS: [(&str, &str); 43] = [
     ("Cmd+Shift+T", "New MIDI track below the selection"),
     ("Cmd+Alt+T", "New return track"),
     ("Cmd+Alt+D", "New drum kit track below the selection"),
+    ("Cmd+Alt+I", "New track from the audio input that plays (armed and monitored)"),
     ("Cmd+G", "Group selected tracks"),
     ("Cmd+Shift+G", "Ungroup"),
     ("S", "Solo selected tracks"),
