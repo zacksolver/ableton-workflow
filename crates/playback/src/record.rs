@@ -150,6 +150,9 @@ pub struct Recorder {
     seen: (u64, Instant),
 }
 
+/// Input buffer in frames when none is chosen (about 5 ms at 48 kHz).
+const INPUT_BUFFER: u32 = 256;
+
 /// The input stream: device samples are converted to f32 in a scratch buffer allocated here (so
 /// the callback never allocates), then feed the monitor ring and, while armed, the capture.
 fn build_input<T>(
@@ -257,7 +260,9 @@ impl Recorder {
             return Err(format!("unsupported input sample format {format:?}"));
         }
         let mut config = cfg.config();
-        config.buffer_size = crate::devices::buffer_size(audio.buffer_size, cfg.buffer_size());
+        // Without a chosen size, a small input buffer: a device's default can hold a large part
+        // of a second, which a player hears as delay while monitoring.
+        config.buffer_size = crate::devices::buffer_size(audio.buffer_size.or(Some(INPUT_BUFFER)), cfg.buffer_size());
         let channels = usize::from(config.channels).max(1);
         let ring = CaptureRing::new((config.sample_rate as usize).saturating_mul(channels * RING_SECONDS).min(1 << 25));
         let shared = Arc::new(Shared::new(ring));
@@ -770,6 +775,9 @@ pub struct InputRing {
     /// Each input channel's peak since [`InputRing::take_peaks`] last read it (f32 bits; a larger
     /// non-negative float has larger bits), for the first [`PEAK_CHANNELS`] channels.
     peaks: [std::sync::atomic::AtomicU32; PEAK_CHANNELS],
+    /// Frames in the input device's last block: the most the reader must keep queued so it
+    /// never runs dry between two input blocks.
+    chunk: AtomicUsize,
 }
 
 /// Input channels whose level [`InputRing::take_peaks`] reports.
@@ -785,11 +793,13 @@ impl InputRing {
             rate,
             cap: frames * ch,
             peaks: std::array::from_fn(|_| std::sync::atomic::AtomicU32::new(0)),
+            chunk: AtomicUsize::new(0),
         })
     }
 
     pub fn push(&self, samples: &[f32]) {
         let ch = self.channels.load(Ordering::Relaxed).max(1);
+        self.chunk.store(samples.len() / ch, Ordering::Relaxed);
         for (i, x) in samples.iter().enumerate() {
             if let Some(peak) = self.peaks.get(i % ch) {
                 peak.fetch_max(finite(*x).abs().to_bits(), Ordering::Relaxed);
@@ -819,6 +829,14 @@ impl InputRing {
         let Ok(mut s) = self.state.try_lock() else { return };
         // Input frames consumed per output frame.
         let step = if self.rate == 0 || session_rate == 0 { 1.0 } else { f64::from(self.rate) / f64::from(session_rate) };
+        // Input queued while nobody listened (or gained from clock drift) would delay every
+        // later block by as much: keep only this block's input and one input block of slack,
+        // dropping the oldest, so what is played is heard as soon as the devices allow.
+        let keep = ((frames as f64 * step).ceil() as usize + self.chunk.load(Ordering::Relaxed) + 2) * ch;
+        if s.data.len() > keep {
+            let extra = (s.data.len() - keep) / ch * ch;
+            s.data.drain(..extra);
+        }
         for f in 0..frames {
             // Drop input frames we have moved past; keep the one at `phase` and the next one.
             while s.phase >= 1.0 && s.data.len() >= 2 * ch {
@@ -855,6 +873,20 @@ mod ring_tests {
         assert_eq!(peaks.len(), 2);
         assert!(peaks[1] > peaks[0] * 10.0, "{peaks:?}");
         assert!(ring.take_peaks().iter().all(|p| *p < peaks[0]), "read peaks start over");
+    }
+
+    /// Input that queued up while nobody listened is dropped, not played half a second late:
+    /// the first block read is the newest input.
+    #[test]
+    fn a_backlog_is_dropped_so_monitoring_stays_immediate() {
+        let ring = InputRing::new(1, 48_000);
+        for i in 0..100 {
+            ring.push(&[i as f32; 64]);
+        }
+        let mut out = vec![vec![0.0f32; 64]];
+        ring.pop_into(&mut out, 64, 48_000);
+        // Of 100 queued input blocks, only the last two (this read and one block of slack) remain.
+        assert!(out[0].iter().all(|x| *x >= 97.0), "{:?}", &out[0][..4]);
     }
 
     /// A 1 kHz sine recorded at 16 kHz must come out as a 1 kHz sine at 48 kHz, across calls.

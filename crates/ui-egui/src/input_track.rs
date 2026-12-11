@@ -7,12 +7,16 @@ use crate::SoundApp;
 use serde_json::json;
 use soundcraft_model::TrackId;
 
-/// How long to listen, once the input sends audio, before choosing the input.
-const LISTEN_SECS: f64 = 0.5;
-/// How long to wait for a just-opened input to send anything at all.
-const GIVE_UP_SECS: f64 = 2.0;
+/// How long to keep listening once an input plays, so a louder one can still win.
+const LISTEN_SECS: f64 = 0.3;
+/// How long to wait for something to play before using input 1.
+const GIVE_UP_SECS: f64 = 10.0;
 /// Below this peak (about -80 dBFS) an input carries nothing, so input 1 is used.
 const SILENT: f32 = 1e-4;
+
+/// Device buffer in frames (under 3 ms at 48 kHz) that playing through the computer needs to feel
+/// immediate; used when the user has not chosen a buffer size.
+const LOW_LATENCY_BUFFER: u32 = 128;
 
 /// A New Track from Audio Input waiting for the input levels.
 #[derive(Debug, Default)]
@@ -24,10 +28,20 @@ pub(crate) struct Listen {
     peaks: Vec<f32>,
     /// Where the track goes: below this one.
     after: Option<TrackId>,
+    /// Whether the buffer was just made small, to say so.
+    quicker: bool,
 }
 
 /// Starts New Track from Audio Input: the track is made once the input has been heard.
 pub(crate) fn start(app: &mut SoundApp) {
+    // A device's default buffer delays what is played by tens of milliseconds; with no size
+    // chosen, switch to a small one (kept, and changeable, in Setup › Playback Engine).
+    let mut quicker = false;
+    if app.ui.audio.buffer_size.is_none() && app.player.is_some() && !app.engine.transport.recording {
+        let mut cfg = app.ui.audio.clone();
+        cfg.buffer_size = Some(LOW_LATENCY_BUFFER);
+        quicker = app.apply_audio_config(cfg).is_ok();
+    }
     app.ensure_input();
     let after = {
         let s = app.engine.session();
@@ -37,8 +51,8 @@ pub(crate) fn start(app: &mut SoundApp) {
         Some(r) => {
             // Forget what played before the request.
             r.monitor.take_peaks();
-            app.input_listen = Some(Listen { after, ..Listen::default() });
-            app.ui.status = crate::localized_format!("Listening for the input you play…");
+            app.input_listen = Some(Listen { after, quicker, ..Listen::default() });
+            app.ui.status = crate::localized_format!("Play your instrument: the new track goes on the input that plays.");
         }
         // No input device: make the track anyway, on input 1; the status already says why.
         None => make(app, 1, after),
@@ -57,9 +71,9 @@ pub(crate) fn step(app: &mut SoundApp, ctx: &egui::Context) {
     let now = ctx.input(|i| i.time);
     let started = *listen.started.get_or_insert(now);
     let peaks = r.monitor.take_peaks();
-    // A device that has just opened can take a moment to send its first block (all zeros
-    // until then); the time to listen counts from there.
-    if listen.until.is_none() && peaks.iter().any(|p| *p > 0.0) {
+    // Wait for something to play (a note, or a plugged-in instrument's hum); then listen a
+    // little longer so the loudest input wins.
+    if listen.until.is_none() && peaks.iter().any(|p| *p > SILENT) {
         listen.until = Some(now + LISTEN_SECS);
     }
     for (i, p) in peaks.into_iter().enumerate() {
@@ -72,10 +86,14 @@ pub(crate) fn step(app: &mut SoundApp, ctx: &egui::Context) {
         ctx.request_repaint_after_secs(0.05);
         return;
     }
-    let (input, after) = (loudest(&listen.peaks), listen.after);
+    let (input, after, quicker) = (loudest(&listen.peaks), listen.after, listen.quicker);
     log::info!("new track from input: input peaks {:?}, chose input {input}", listen.peaks);
     app.input_listen = None;
     make(app, input, after);
+    if quicker {
+        let note = crate::localized_format!("The audio buffer is now {n} samples for low delay (Setup › Playback Engine).", n = LOW_LATENCY_BUFFER);
+        app.ui.status = format!("{} {note}", app.ui.status);
+    }
 }
 
 /// The 1-based input that carries the most signal, else input 1.
