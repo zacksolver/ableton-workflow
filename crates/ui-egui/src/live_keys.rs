@@ -37,6 +37,22 @@ fn new_track(app: &mut SoundApp, kind: &str, name: &str) {
     let _ = app.run("track.new", p);
 }
 
+/// Adds a Drum Kit track below the selection, inside its group, and opens its pads.
+fn new_kit(app: &mut SoundApp) {
+    let mut p = json!({"kind": "instrument", "instrument": "drum_kit", "name": "Drum Kit", "format": "stereo"});
+    if let Some(after) = insertion_track(app) {
+        p["after"] = json!(after.0);
+    }
+    if let Ok(r) = app.run("track.new", p)
+        && let Some(t) = r["tracks"][0].as_u64()
+    {
+        let w = (TrackId(t), soundcraft_mix::INSTRUMENT_SLOT);
+        if !app.ui.plugin_windows.contains(&w) {
+            app.ui.plugin_windows.push(w);
+        }
+    }
+}
+
 /// Groups the selected tracks into a new group track that sums them.
 fn group(app: &mut SoundApp) {
     if !app.engine.session().edit.selected_tracks.is_empty() {
@@ -179,6 +195,7 @@ fn tracks(app: &mut SoundApp, key: Key, c: &Chord) -> bool {
         Key::T if c.cmd => new_track(app, "audio", "Audio"),
         Key::T if c.cmd_shift => new_track(app, "instrument", "MIDI"),
         Key::T if c.cmd_alt => new_track(app, "aux", "Return"),
+        Key::D if c.cmd_alt => new_kit(app),
         Key::G if c.cmd => group(app),
         Key::G if c.cmd_shift => ungroup(app),
         Key::S if c.plain => run(app, "mix.solo", json!({})),
@@ -208,7 +225,7 @@ fn grid_and_zoom(app: &mut SoundApp, key: Key, c: &Chord) -> bool {
 }
 
 /// One line per key for Setup › Keyboard Shortcuts while this scheme is on.
-pub const KEYS: [(&str, &str); 42] = [
+pub const KEYS: [(&str, &str); 43] = [
     ("Space", "Play / Stop"),
     ("Shift+Space", "Continue playback"),
     ("Cmd+Space", "Play the selection"),
@@ -236,6 +253,7 @@ pub const KEYS: [(&str, &str); 42] = [
     ("Cmd+T", "New audio track below the selection"),
     ("Cmd+Shift+T", "New MIDI track below the selection"),
     ("Cmd+Alt+T", "New return track"),
+    ("Cmd+Alt+D", "New drum kit track below the selection"),
     ("Cmd+G", "Group selected tracks"),
     ("Cmd+Shift+G", "Ungroup"),
     ("S", "Solo selected tracks"),

@@ -54,6 +54,8 @@ pub(crate) struct Strip {
     pub(crate) instrument: Option<PluginSlot>,
     /// The pool audio handed to the instrument with `set_sample` (sample-playing instruments).
     pub(crate) sample: Option<Arc<SourceAudio>>,
+    /// The pool audio handed to each pad with `set_pad_sample` (the Drum Kit).
+    pub(crate) pads: [Option<Arc<SourceAudio>>; soundcraft_dsp::plugins::drum_kit::PADS],
     /// MIDI notes currently sounding on the instrument (pitch), for note-offs at stops/seek.
     pub(crate) held: Vec<u8>,
     /// Notes held by live MIDI input.
@@ -164,6 +166,7 @@ impl Strip {
             plugins: Vec::new(),
             instrument: None,
             sample: None,
+            pads: Default::default(),
             held: Vec::new(),
             live: LiveNotes::default(),
             chase: true,

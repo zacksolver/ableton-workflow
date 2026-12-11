@@ -16,6 +16,7 @@ mod command_reachability;
 mod commands_filter;
 mod docking_columns;
 mod docking_workflows;
+mod drum_kit;
 mod edit_menu;
 mod edit_modes;
 mod edit_window_headers;

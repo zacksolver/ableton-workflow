@@ -17,6 +17,7 @@ pub mod aaf_import;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agents;
 pub mod appearance;
+mod arm_follow;
 pub mod bounce;
 pub mod channel_titles;
 pub mod control;
@@ -58,6 +59,7 @@ pub use dialogs::ops_windows;
 use dialogs::recent;
 pub use dialogs::recovery;
 pub use dialogs::spot;
+pub use panels::drum_kit_window;
 pub use panels::extra_windows;
 pub use panels::midi_editor;
 pub use panels::sampler_window;
@@ -507,8 +509,11 @@ pub struct SoundApp {
     /// on the previous pass's stale input.
     pointer_down: bool,
     wants_keyboard: bool,
-    /// Where a dropped audio file loads into a track's sampler (last frame's rects).
-    pub sample_drop_targets: Vec<(egui::Rect, TrackId)>,
+    /// Where a dropped audio file loads into a track's sampler or Drum Kit (last frame's rects),
+    /// with the kit pad under it, if any.
+    pub sample_drop_targets: Vec<(egui::Rect, TrackId, Option<usize>)>,
+    /// Record-arm following the selection ([`arm_follow`]).
+    arm_follow: arm_follow::ArmFollow,
     /// Files dropped on the window, captured at the start of the UI pass before the font gate.
     pending_drops: Vec<(egui::DroppedFileHandle, Option<egui::Pos2>)>,
     /// Dropped files the side panels did not claim, for the native/browser shell to open or import.

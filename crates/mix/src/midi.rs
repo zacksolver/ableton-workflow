@@ -226,3 +226,27 @@ pub(crate) fn sync_sample(strip: &mut Strip, want: Option<&soundcraft_model::Ins
     }
     strip.sample = audio.cloned();
 }
+
+const _: () = assert!(soundcraft_model::kit::PADS == soundcraft_dsp::plugins::drum_kit::PADS);
+
+/// Hands a Drum Kit each pad's audio from the insert's kit layout when it changed. Pads whose
+/// source is missing play nothing.
+pub(crate) fn sync_pads(strip: &mut Strip, want: Option<&soundcraft_model::Insert>, s: &Session) {
+    let layout = soundcraft_model::kit::layout_of(want);
+    for (pad, (entry, have)) in layout.pads.iter().zip(strip.pads.iter_mut()).enumerate() {
+        let audio = entry.as_ref().and_then(|p| s.pool.get(soundcraft_model::SourceId(p.source)));
+        let same = match (have.as_ref(), audio) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            continue;
+        }
+        if let Some(inst) = strip.instrument.as_mut() {
+            let shared = audio.map(|a| Arc::new(PoolSample(Arc::clone(a))) as Arc<dyn SampleSource>);
+            inst.plugin.set_pad_sample(pad, shared);
+        }
+        *have = audio.cloned();
+    }
+}

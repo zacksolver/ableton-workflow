@@ -16,6 +16,7 @@ Use short, descriptive names for our own features. Built-in processing menus use
 | Melodyne | No ARA plug-ins | disabled ARA placeholder, no added implementation |
 | HEAT / Activate HEAT | Analog Saturation / Activate Analog Saturation | disabled catalog entries |
 | Sibelius export/send | MusicXML | command ids; actual export format unchanged |
+| Drum Rack (another DAW's pad instrument) | Drum Kit | new feature; plugin id `drum_kit`, commands `mix.kit_*`. Chosen 2026-12-11: plain descriptive words, as many products and hardware use them for a set of drum sounds. A register search (rule 4) is still open. |
 
 The algorithm labels describe the existing behavior. This change does not add a distinct third-party algorithm, synchronization protocol, ARA integration or hosted service.
 

@@ -66,6 +66,10 @@ pub(super) fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                     crate::sampler_window::sample_strip(app, ui, tid, &ins);
                     ui.add_space(4.0);
                 }
+                if instrument && ins.plugin == soundcraft_model::kit::KIT_PLUGIN {
+                    crate::drum_kit_window::pad_grid(app, ui, tid, &ins);
+                    ui.add_space(4.0);
+                }
                 if info.id == "eq_7band" || info.id == "eq_1band" {
                     eq_curve(ui, info.id, &ins);
                 }

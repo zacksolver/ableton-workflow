@@ -67,7 +67,8 @@ pub(crate) fn open_session_linked(e: &mut Engine, path: &Path, links: &Path) -> 
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut missing = Vec::new();
     let mut files = DecodedFiles::new();
-    let samples: std::collections::HashSet<_> = s.tracks.iter().filter_map(|t| t.instrument.as_ref().and_then(|i| i.sample)).collect();
+    let samples: std::collections::HashSet<_> =
+        s.tracks.iter().filter_map(|t| t.instrument.as_ref()).flat_map(soundcraft_model::kit::insert_sources).collect();
     let mut order: Vec<_> = s.sources.iter().collect();
     order.sort_by_key(|x| !samples.contains(&x.id));
     for src in order {
@@ -393,6 +394,52 @@ mod save_tests {
         let after = soundcraft_mix::render_range(back.session(), range, 512);
         assert!(after[0].iter().fold(0.0f32, |m, v| m.max(v.abs())) > 0.05, "the note sounds");
         assert_eq!(after, before);
+    }
+    /// A Drum Kit filled from a folder plays each pad on its note, and its pads come back (whole,
+    /// not streamed) when the session reopens.
+    #[test]
+    fn a_drum_kit_filled_from_a_folder_plays_its_pads_and_reopens_with_them() {
+        let dir = Scratch::new("drum-kit");
+        let pads = dir.0.join("Pads");
+        std::fs::create_dir_all(&pads).unwrap();
+        for (name, freq) in [("1 Kick.wav", 60.0f32), ("2 Snare.wav", 200.0), ("3 Hat.wav", 3000.0)] {
+            let tone: Vec<f32> = (0..24_000).map(|i| 0.5 * (std::f32::consts::TAU * freq * i as f32 / 48_000.0).sin()).collect();
+            let buf = AudioBuffer { sample_rate: 48_000, channels: vec![tone] };
+            std::fs::write(pads.join(name), craft_audio::encode(&buf, &craft_audio::EncodeOptions::new(craft_audio::EncodeFormat::Wav)).unwrap())
+                .unwrap();
+        }
+        std::fs::write(pads.join("0 broken.wav"), b"not audio").unwrap();
+        std::fs::write(pads.join("notes.txt"), b"ignored").unwrap();
+        let mut e = Engine::default();
+        let r = e.execute("track.new", &json!({"kind": "instrument", "instrument": "drum_kit", "format": "stereo"})).unwrap();
+        let t = soundcraft_model::TrackId(r["tracks"][0].as_u64().unwrap());
+        let r = e.execute("mix.kit_load_folder", &json!({"track": t.0, "path": pads.to_string_lossy()})).unwrap();
+        let names: Vec<_> = r["pads"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_string()).collect();
+        assert_eq!(names, ["1 Kick", "2 Snare", "3 Hat"], "audio files by name; the text file is not tried");
+        assert_eq!(r["skipped"], json!(["0 broken.wav"]));
+        // Note 37 (pad 2) plays the snare alone; note 50 (pad 15) is empty.
+        let mut seq = soundcraft_midi::Sequence::default();
+        for (pitch, start) in [(37, 0), (50, 2)] {
+            let q = soundcraft_time::TICKS_PER_QUARTER;
+            seq.notes.push(soundcraft_midi::Note { pitch, velocity: 127, release_velocity: 64, channel: 0, start: start * q, length: q });
+        }
+        let s = e.session_mut();
+        let cid = s.new_clip_id();
+        crate::edit::place_clip(s, t, Clip::midi(cid, "notes", 0, 48_000 * 4, seq));
+        let peak = |x: &[f32]| x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let before = soundcraft_mix::render_range(e.session(), Range::new(0, 96_000), 512);
+        assert!(peak(&before[0][..24_000]) > 0.1, "pad 2 sounds");
+        assert!(peak(&before[0][60_000..]) < 1e-4, "the empty pad is silent");
+        let path = dir.0.join("Kit/Kit.scraft").to_string_lossy().into_owned();
+        save_session(&mut e, &path).unwrap();
+        let _threshold = StreamThreshold::set(1 << 12);
+        let back = reopen(&path);
+        let r = back.session().track(t).and_then(|tr| tr.instrument.as_ref()).map(soundcraft_model::kit::insert_sources).unwrap();
+        assert_eq!(r.len(), 3);
+        for id in r {
+            assert!(soundcraft_mix::streamed(back.session().pool.get(id).unwrap()).is_none(), "pads stay in memory");
+        }
+        assert_eq!(soundcraft_mix::render_range(back.session(), Range::new(0, 96_000), 512), before);
     }
     #[test]
     fn an_over_budget_split_of_a_streamed_take_is_refused_before_any_decode() {

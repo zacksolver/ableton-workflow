@@ -14,6 +14,7 @@ mod clap;
 mod clip;
 mod clip_list;
 mod clip_more;
+pub mod drum_kit;
 mod edit;
 mod edit_more;
 mod event;
@@ -164,6 +165,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(plugin_state::specs());
         v.extend(instrument::specs());
         v.extend(sampler::specs());
+        v.extend(drum_kit::specs());
         v.extend(video::specs());
         v.extend(zoom_toggle::specs());
         v.extend(strip_silence::specs());

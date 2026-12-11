@@ -215,6 +215,15 @@ pub fn load_sampler_bytes(e: &mut Engine, track: TrackId, name: &str, bytes: &[u
     Ok(r)
 }
 
+/// Loads an audio file's bytes into pad `pad` (0-based) of track `track`'s Drum Kit, as one undo
+/// step (files dropped in the browser arrive as bytes, not paths).
+pub fn load_kit_pad_bytes(e: &mut Engine, track: TrackId, pad: usize, name: &str, bytes: &[u8]) -> Result<Value> {
+    let before = e.session_arc();
+    let r = crate::cmd::drum_kit::attach_pad(e, track, pad, name, bytes, None)?;
+    e.push_undo("Load Drum Kit Pad", before);
+    Ok(r)
+}
+
 /// Resolve each movie referenced by the session file `session` ([`stored_path`]): keep the
 /// resolved path when its file exists, else look for a file of the same name next to the session
 /// (moved projects) and relink. A movie whose stored path is refused, or resolves to a file that

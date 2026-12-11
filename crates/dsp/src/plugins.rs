@@ -1,6 +1,7 @@
 //! The built-in plugins and their registry.
 
 pub mod auto_pan;
+pub mod drum_kit;
 pub mod drums;
 pub mod dynamics;
 pub mod eq;
@@ -49,6 +50,7 @@ pub(crate) static REGISTRY: &[&PluginInfo] = &[
     &synth::SYNTH_INFO,
     &drums::DRUM_INFO,
     &sampler::SAMPLER_INFO,
+    &drum_kit::KIT_INFO,
 ];
 
 /// Constructs an (unprepared) plugin by id.
@@ -85,6 +87,7 @@ pub(crate) fn instantiate(id: &str) -> Option<Box<dyn Plugin>> {
         "subtractive_synth" => Box::new(synth::SubtractiveSynth::new()),
         "drum_synth" => Box::new(drums::DrumSynth::new()),
         "sampler" => Box::new(sampler::Sampler::new()),
+        "drum_kit" => Box::new(drum_kit::DrumKit::new()),
         _ => return None,
     })
 }

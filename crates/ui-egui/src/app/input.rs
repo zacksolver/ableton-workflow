@@ -142,12 +142,18 @@ impl SoundApp {
             // As before, one dropped audio file goes to the sampler under the pointer; the rest
             // are left to the shell.
             let claim = !claimed && sampler_window::is_audio_name(file.path());
-            let Some(track) = self.drop_track(pos).filter(|_| claim) else {
+            let Some((track, pad)) = self.drop_track(pos).filter(|_| claim) else {
                 self.host_drops.push(file);
                 continue;
             };
             claimed = true;
-            if file.path().is_absolute() {
+            if file.path().is_absolute() && crate::drum_kit_window::is_kit(self, track) {
+                let r = crate::drum_kit_window::drop_pad(self, track, pad).and_then(|pad| {
+                    let path = crate::dialogs::unicode(file.path()).map_err(|e| e.to_string())?;
+                    self.run("mix.kit_load_pad", json!({"track": track.0, "pad": pad + 1, "path": path}))
+                });
+                self.pad_loaded(track, &file.path().display().to_string(), r);
+            } else if file.path().is_absolute() {
                 match crate::dialogs::unicode(file.path()) {
                     Ok(path) => {
                         let r = self.run("mix.sampler_load", json!({"track": track.0, "path": path}));
@@ -156,7 +162,7 @@ impl SoundApp {
                     Err(e) => self.ui.status = crate::localization::error_text(&e.to_string()),
                 }
             } else {
-                self.sample_reads.push(sampler_window::SampleRead { track, file });
+                self.sample_reads.push(sampler_window::SampleRead { track, pad, file });
             }
         }
     }

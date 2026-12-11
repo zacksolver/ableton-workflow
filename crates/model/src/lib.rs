@@ -6,6 +6,7 @@
 
 pub use craft_scraft_format::*;
 
+pub mod kit;
 mod midi_input;
 
 pub use midi_input::MidiInput;

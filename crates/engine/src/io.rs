@@ -22,7 +22,7 @@ mod strip;
 
 use bundle::BundleLimits;
 pub use bundle::{BUNDLE_EXTENSION, open_session_bytes, session_bundle};
-pub use import::{DecodedImport, add_source, decode_import, import_audio_bytes, load_sampler_bytes, relink_videos};
+pub use import::{DecodedImport, add_source, decode_import, import_audio_bytes, load_kit_pad_bytes, load_sampler_bytes, relink_videos};
 pub(crate) use import::{MAX_IMPORT_SAMPLES, at_rate, place_decoded};
 pub use midi::{export_midi, import_midi_bytes};
 pub use midi_take::{
@@ -49,6 +49,16 @@ pub use strip::{StripMode, StripNames, StripScan, bounded_to_track, name_strippe
 /// never end or never answer. Errors name the file.
 pub fn read_file(path: impl AsRef<Path>) -> Result<Vec<u8>> {
     read_file_within(path.as_ref(), false)
+}
+
+/// The regular files directly inside the folder `dir` (not its subfolders), sorted by name. The
+/// folder must be inside the automation read root when there is one.
+pub(crate) fn list_files(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
+    crate::file_access::check_read(dir).map_err(EngineError::Io)?;
+    let err = |err: std::io::Error| EngineError::Io(format!("{}: {err}", dir.display()));
+    let mut out: Vec<_> = std::fs::read_dir(dir).map_err(err)?.flatten().map(|d| d.path()).filter(|p| p.is_file()).collect();
+    out.sort();
+    Ok(out)
 }
 
 /// [`read_file`]; a `session` file is refused ([`session_size`]) past [`session_limit`].

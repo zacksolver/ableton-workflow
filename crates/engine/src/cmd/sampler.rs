@@ -69,16 +69,8 @@ pub(crate) fn attach(e: &mut Engine, t: TrackId, name: &str, bytes: &[u8], path:
         return Err(bad(id, "only instrument tracks have a sampler"));
     }
     let info = soundcraft_dsp::plugin_info(SAMPLER).ok_or_else(|| bad(id, "the sampler is not available"))?;
-    let ext = Path::new(name).extension().and_then(std::ffi::OsStr::to_str).map(str::to_ascii_lowercase);
-    let (file, buf) = craft_audio::decode(bytes, ext.as_deref()).map_err(|err| EngineError::Io(format!("{name}: {err}")))?;
-    if buf.frames() == 0 || buf.num_channels() == 0 {
-        return Err(EngineError::Io(format!("{name}: no audio")));
-    }
-    let buf = crate::io::at_rate(buf, e.session().sample_rate.hz(), MAX_SAMPLE_VALUES)
-        .map_err(|r| EngineError::Io(format!("{name}: {}", r.message("too long for a sample (ten minutes of 192 kHz stereo at most)"))))?;
-    let channels = buf.num_channels();
+    let (src, channels) = add_sample_source(e, name, bytes, path)?;
     let s = e.session_mut();
-    let src = crate::io::add_source(s, name, buf, path, soundcraft_model::FileFormat::of(&file));
     let (frames, rate, stem) = s.source(src).map_or((0, 0, String::new()), |x| (x.frames, x.sample_rate, x.name.clone()));
     let tr = s.track_mut(t).ok_or_else(|| bad(id, "no track"))?;
     let keep = tr.instrument.as_ref().is_some_and(|i| i.plugin == SAMPLER);
@@ -96,6 +88,22 @@ pub(crate) fn attach(e: &mut Engine, t: TrackId, name: &str, bytes: &[u8], path:
         }
     }
     Ok(json!({"track": t, "source": src, "name": stem, "frames": frames, "channels": channels, "sample_rate": rate}))
+}
+
+/// Decodes `bytes` (a file called `name`, for the format hint) at the session rate and adds it
+/// to the session as a source an instrument plays → (source, channels). Fails before touching
+/// the session when the file is not audio or is too long.
+pub(crate) fn add_sample_source(e: &mut Engine, name: &str, bytes: &[u8], path: Option<&str>) -> Result<(soundcraft_model::SourceId, u16)> {
+    let ext = Path::new(name).extension().and_then(std::ffi::OsStr::to_str).map(str::to_ascii_lowercase);
+    let (file, buf) = craft_audio::decode(bytes, ext.as_deref()).map_err(|err| EngineError::Io(format!("{name}: {err}")))?;
+    if buf.frames() == 0 || buf.num_channels() == 0 {
+        return Err(EngineError::Io(format!("{name}: no audio")));
+    }
+    let buf = crate::io::at_rate(buf, e.session().sample_rate.hz(), MAX_SAMPLE_VALUES)
+        .map_err(|r| EngineError::Io(format!("{name}: {}", r.message("too long for a sample (ten minutes of 192 kHz stereo at most)"))))?;
+    let channels = buf.num_channels();
+    let src = crate::io::add_source(e.session_mut(), name, buf, path, soundcraft_model::FileFormat::of(&file));
+    Ok((src, channels))
 }
 
 fn clear(e: &mut Engine, p: &Value) -> Result<Value> {

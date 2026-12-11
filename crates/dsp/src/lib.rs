@@ -243,6 +243,12 @@ pub trait Plugin: Send {
     fn set_sample(&mut self, _sample: Option<Arc<dyn SampleSource>>) -> bool {
         false
     }
+    /// Pad instruments (the Drum Kit): the audio pad `pad` plays, `None` to clear it. `false` when
+    /// the plugin has no such pad. Same rules as [`Plugin::set_sample`]: no allocation, and the
+    /// host keeps its own reference so the old sample is not freed here.
+    fn set_pad_sample(&mut self, _pad: usize, _sample: Option<Arc<dyn SampleSource>>) -> bool {
+        false
+    }
     /// The plugin's complete internal state as an opaque blob (third-party plugins), as its
     /// [`Plugin::state_reader`] reads it. `None` when the plugin has no state beyond its
     /// parameters (built-ins) or the plugin refused. May allocate: never call it in steady-state

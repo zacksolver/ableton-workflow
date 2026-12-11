@@ -70,7 +70,7 @@ fn instrument(h: &Harness<'_, SoundApp>, t: TrackId) -> soundcraft_model::Insert
 
 /// Drops `file` with the pointer at the centre of the Keys sampler window.
 fn drop_on_window(h: &mut Harness<'_, SoundApp>, keys: TrackId, file: Dropped) {
-    let r = h.state().sample_drop_targets.iter().rev().find(|(_, t)| *t == keys).map(|(r, _)| *r).expect("the sampler window is a drop target");
+    let r = h.state().sample_drop_targets.iter().rev().find(|(_, t, _)| *t == keys).map(|(r, ..)| *r).expect("the sampler window is a drop target");
     h.state_mut().synthetic.push(Event::PointerMoved(r.center()));
     for _ in 0..3 {
         step(h);

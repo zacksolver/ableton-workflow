@@ -503,9 +503,9 @@ fn import_session_data(e: &mut Engine, p: &Value) -> Result<Value> {
     }
     let mut needed: Vec<SourceId> =
         picked.iter().flat_map(|t| t.playlists.iter().flat_map(|pl| pl.clips.iter().filter_map(|c| c.source()))).collect();
-    // A Sampler's sample is session audio too.
-    needed.extend(picked.iter().filter_map(|t| t.instrument.as_ref().and_then(|i| i.sample)));
-    let samples: Vec<SourceId> = picked.iter().filter_map(|t| t.instrument.as_ref().and_then(|i| i.sample)).collect();
+    // A Sampler's sample and a Drum Kit's pads are session audio too.
+    let samples: Vec<SourceId> = picked.iter().filter_map(|t| t.instrument.as_ref()).flat_map(soundcraft_model::kit::insert_sources).collect();
+    needed.extend(samples.iter().copied());
     needed.sort_by_key(|x| (!samples.contains(x), x.0));
     needed.dedup();
     let sr = e.session().sample_rate.hz();
@@ -569,6 +569,13 @@ fn import_session_data(e: &mut Engine, p: &Value) -> Result<Value> {
         // The donor's source ids mean nothing here: remap the sample, or drop it when it didn't come along.
         if let Some(ins) = tr.instrument.as_mut() {
             ins.sample = ins.sample.and_then(|sid| map.get(&sid.0).copied());
+            if ins.plugin == soundcraft_model::kit::KIT_PLUGIN {
+                let mut kit = soundcraft_model::kit::layout_of(Some(ins));
+                for pad in &mut kit.pads {
+                    *pad = pad.take().and_then(|p| map.get(&p.source).map(|sid| soundcraft_model::kit::KitPad { source: sid.0, ..p }));
+                }
+                ins.set_state_bytes(&kit.encode());
+            }
         }
         // Busses are matched by name (created when missing).
         let remap = |s: &mut Session, r: &Route| -> Route {

@@ -49,7 +49,12 @@ fn param(ins: &Insert, id: &str) -> f32 {
 /// Remembers `r` as a place where a dropped audio file loads into track `t`'s sampler, and
 /// outlines it while files are dragged over it.
 pub fn drop_target(app: &mut SoundApp, ctx: &egui::Context, r: Rect, t: TrackId) {
-    app.sample_drop_targets.push((r, t));
+    drop_target_pad(app, ctx, r, t, None);
+}
+
+/// [`drop_target`] for one pad of a Drum Kit (`pad`), or the whole track (`None`).
+pub fn drop_target_pad(app: &mut SoundApp, ctx: &egui::Context, r: Rect, t: TrackId, pad: Option<usize>) {
+    app.sample_drop_targets.push((r, t, pad));
     let over = ctx.input(|i| !i.raw.hovered_files.is_empty() && i.pointer.latest_pos().is_some_and(|p| r.contains(p)));
     if over {
         ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(("sample_drop", t.0)))).rect_stroke(
@@ -67,6 +72,8 @@ pub fn drop_target(app: &mut SoundApp, ctx: &egui::Context, r: Rect, t: TrackId)
 #[derive(Debug, Clone)]
 pub struct SampleRead {
     pub track: TrackId,
+    /// The Drum Kit pad (0-based) it was dropped on, if any.
+    pub pad: Option<usize>,
     pub file: egui::DroppedFileHandle,
 }
 
@@ -85,18 +92,23 @@ impl SoundApp {
         std::mem::take(&mut self.host_drops)
     }
 
-    /// The track a drop at `pos` loads into. Without a position (some platforms report none
-    /// during a drag), a single open Sampler window takes it.
-    pub(crate) fn drop_track(&self, pos: Option<egui::Pos2>) -> Option<TrackId> {
+    /// The track (and Drum Kit pad) a drop at `pos` loads into. Without a position (some
+    /// platforms report none during a drag), a single open Sampler or Drum Kit window takes it.
+    pub(crate) fn drop_track(&self, pos: Option<egui::Pos2>) -> Option<(TrackId, Option<usize>)> {
         if let Some(p) = pos {
-            return self.sample_drop_targets.iter().rev().find(|(r, _)| r.contains(p)).map(|(_, t)| *t);
+            // Pads lie over their window's own target: the most specific rect wins.
+            let hits = || self.sample_drop_targets.iter().rev().filter(|(r, ..)| r.contains(p));
+            return hits().find(|(.., pad)| pad.is_some()).or_else(|| hits().next()).map(|(_, t, pad)| (*t, *pad));
         }
         let s = self.engine.session();
         let mut open = self.ui.plugin_windows.iter().filter(|(t, slot)| {
-            *slot == soundcraft_mix::INSTRUMENT_SLOT && s.track(*t).and_then(|x| x.instrument.as_ref()).is_some_and(|i| i.plugin == SAMPLER)
+            *slot == soundcraft_mix::INSTRUMENT_SLOT
+                && s.track(*t)
+                    .and_then(|x| x.instrument.as_ref())
+                    .is_some_and(|i| i.plugin == SAMPLER || i.plugin == soundcraft_model::kit::KIT_PLUGIN)
         });
         match (open.next(), open.next()) {
-            (Some((t, _)), None) => Some(*t),
+            (Some((t, _)), None) => Some((*t, None)),
             _ => None,
         }
     }
@@ -110,6 +122,13 @@ impl SoundApp {
     /// sampler, as one undo step.
     pub fn load_sample_bytes(&mut self, read: &SampleRead, bytes: Result<Vec<u8>, String>) {
         let name = read.name();
+        if crate::drum_kit_window::is_kit(self, read.track) {
+            let r = crate::drum_kit_window::drop_pad(self, read.track, read.pad).and_then(|pad| {
+                bytes.and_then(|b| soundcraft_engine::io::load_kit_pad_bytes(&mut self.engine, read.track, pad, &name, &b).map_err(|e| e.to_string()))
+            });
+            self.pad_loaded(read.track, &name, r);
+            return;
+        }
         let r = bytes.and_then(|b| soundcraft_engine::io::load_sampler_bytes(&mut self.engine, read.track, &name, &b).map_err(|e| e.to_string()));
         self.sample_loaded(read.track, &name, r);
     }
