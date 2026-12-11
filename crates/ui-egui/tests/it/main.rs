@@ -81,3 +81,10 @@ mod unloop_dialog;
 mod waveform;
 mod window_shortcuts;
 mod zoom_toggle;
+
+/// The app with the classic key scheme: for tests of the classic keys, tools and edit modes,
+/// which the loop-based default lays other keys and a Smart Tool/Grid start over.
+pub(crate) fn classic(mut app: soundcraft_ui_egui::SoundApp) -> soundcraft_ui_egui::SoundApp {
+    app.ui.key_scheme = soundcraft_ui_egui::preferences::KeyScheme::Classic;
+    app
+}

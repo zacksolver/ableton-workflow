@@ -282,7 +282,9 @@ fn harness(n: usize) -> Harness<'static, SoundApp> {
 }
 
 fn harness_with(engine: soundcraft_engine::Engine) -> Harness<'static, SoundApp> {
-    let app = SoundApp::new(engine, None, crate::Services::default());
+    let mut app = SoundApp::new(engine, None, crate::Services::default());
+    // These gestures are the classic scheme's: Selector and Slip, Cmd/Ctrl flips snapping.
+    app.ui.key_scheme = crate::preferences::KeyScheme::Classic;
     let builder = Harness::builder().with_size(vec2(1400.0, 900.0)).with_step_dt(1.0 / 60.0).with_context_setup(crate::framework::install_headless);
     let builder = if std::env::var_os("SOUNDCRAFT_FADE_SHOTS").is_some() { builder.wgpu() } else { builder };
     let mut h = builder.build_ui_state(

@@ -90,6 +90,8 @@ fn press_and_release(harness: &mut egui_kittest::Harness<'_, SoundApp>, at: egui
 #[test]
 fn populated_mix_instrument_uses_readable_palette_in_real_frames() {
     let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+    // The classic scheme: the loop-based one sets its tool and grid defaults on the first frame, and this compares sessions across frames.
+    app.ui.key_scheme = soundcraft_ui_egui::preferences::KeyScheme::Classic;
     assert_eq!(app.ui.theme, ThemeMode::Dark);
     // Keep demo audio loaded for the preservation check while isolating the new strips.
     for track in &mut app.engine.session_mut().tracks {

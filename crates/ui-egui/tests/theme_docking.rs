@@ -9,6 +9,8 @@ fn shared_panels_and_controls_follow_manual_and_live_system_appearance() {
     // Keep palette changes in one owning test: upstream custom painters use process-global tokens.
     for scale in [1.0, 2.0] {
         let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+        // The classic scheme: the loop-based one sets its tool and grid defaults on the first frame, and this compares sessions across frames.
+        app.ui.key_scheme = soundcraft_ui_egui::preferences::KeyScheme::Classic;
         app.run("edit.select", json!({"tracks":["Keys"]})).unwrap();
         for id in ["window.midi_editor", "window.memory_locations", "window.undo_history"] {
             app.run(id, json!({})).unwrap();

@@ -67,8 +67,7 @@ fn dialog_open(app: &SoundApp) -> bool {
 /// Whether Tab has something to do in the focused session view: the shortcuts run and `edit.tab` has a stop ahead.
 /// In the loop-based scheme Tab always has work there: it switches between the arrangement and the mixer.
 pub(crate) fn tab_has_work(app: &SoundApp) -> bool {
-    !dialog_open(app)
-        && (app.ui.key_scheme == crate::preferences::KeyScheme::Live || soundcraft_engine::cmd::tab_stop_ahead(app.engine.session()))
+    !dialog_open(app) && (app.ui.key_scheme == crate::preferences::KeyScheme::Live || soundcraft_engine::cmd::tab_stop_ahead(app.engine.session()))
 }
 
 /// Dispatch global keyboard shortcuts once no text field or dialog wants input, ignoring non-scripted auto-repeats

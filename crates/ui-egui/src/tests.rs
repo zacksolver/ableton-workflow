@@ -905,6 +905,8 @@ fn hold_key(ctx: &egui::Context, app: &mut SoundApp, key: egui::Key, modifiers: 
 #[test]
 fn holding_t_or_r_keeps_zooming_the_timeline() {
     let (ctx, mut app) = app_for_keys();
+    // T and R are the classic scheme's zoom keys.
+    app.ui.key_scheme = crate::preferences::KeyScheme::Classic;
     let start = app.engine.session().edit.zoom.samples_per_px;
     hold_key(&ctx, &mut app, egui::Key::T, egui::Modifiers::NONE);
     assert_eq!(app.engine.session().edit.zoom.samples_per_px, start / 8.0, "T and two repeats zoom in three steps");
@@ -1670,6 +1672,7 @@ fn editor_gesture_polling_survives_discarded_and_hidden_host_iterations() {
     let ctx = egui::Context::default();
     crate::framework::install_headless(&ctx);
     let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+    app.ui.key_scheme = crate::preferences::KeyScheme::Classic;
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0));
     let raw = || egui::RawInput { screen_rect: Some(rect), ..Default::default() };
     for _ in 0..4 {

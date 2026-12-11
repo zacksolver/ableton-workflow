@@ -18,7 +18,7 @@ fn harness() -> AppHarness {
 }
 
 fn harness_of(engine: soundcraft_engine::Engine) -> AppHarness {
-    let app = SoundApp::new(engine, None, Services::default());
+    let app = crate::classic(SoundApp::new(engine, None, Services::default()));
     let mut h =
         Harness::builder().with_context_setup(soundcraft_ui_egui::framework::install_headless).with_size(vec2(1600.0, 1000.0)).build_ui_state(
             |ui, app: &mut SoundApp| {
@@ -262,7 +262,7 @@ fn tab_and_shift_tab_leave_the_session_view_of_a_separate_mix_window() {
     soundcraft_ui_egui::framework::install_headless(&ctx);
     ctx.set_embed_viewports(false);
     egui::Context::set_immediate_viewport_renderer(render_mix);
-    let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+    let mut app = crate::classic(SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default()));
     app.run("edit.select", json!({"tracks": ["Kick"], "start": 0})).unwrap();
     app.run("window.mix_separate", json!({"value": true})).unwrap();
     let view = Some(session_view_id(false));

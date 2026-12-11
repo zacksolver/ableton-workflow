@@ -93,6 +93,15 @@ pub(crate) fn apply_defaults(app: &mut SoundApp, ctx: &egui::Context) {
         return;
     }
     ctx.data_mut(|d| d.insert_temp(done, true));
+    // A default is not an edit: a session that was unchanged stays unchanged.
+    let clean = !app.engine.is_dirty();
+    set_defaults(app);
+    if clean {
+        app.engine.mark_clean();
+    }
+}
+
+fn set_defaults(app: &mut SoundApp) {
     let ed = &app.engine.session().edit;
     if ed.tool != soundcraft_model::Tool::Smart {
         let _ = app.run("edit.tool", json!({"tool": "smart"}));
@@ -103,64 +112,96 @@ pub(crate) fn apply_defaults(app: &mut SoundApp, ctx: &egui::Context) {
     }
 }
 
+/// The held-modifier combinations the scheme's chords use.
+struct Chord {
+    plain: bool,
+    shift: bool,
+    cmd: bool,
+    cmd_shift: bool,
+    cmd_alt: bool,
+}
+
 /// Runs the scheme's command for this chord. Returns whether the chord was claimed.
 pub(crate) fn handle(app: &mut SoundApp, key: Key, m: Modifiers, mac: bool) -> bool {
     if app.ui.key_scheme != KeyScheme::Live {
         return false;
     }
-    let plain = is(m, mac, false, false, false);
-    let shift = is(m, mac, false, true, false);
-    let cmd = is(m, mac, true, false, false);
-    let cmd_shift = is(m, mac, true, true, false);
-    let cmd_alt = is(m, mac, true, false, true);
+    let c = Chord {
+        plain: is(m, mac, false, false, false),
+        shift: is(m, mac, false, true, false),
+        cmd: is(m, mac, true, false, false),
+        cmd_shift: is(m, mac, true, true, false),
+        cmd_alt: is(m, mac, true, false, true),
+    };
+    transport_and_views(app, key, &c) || editing(app, key, &c) || tracks(app, key, &c) || grid_and_zoom(app, key, &c)
+}
+
+/// Transport, and the views: Tab swaps the arrangement and the mixer, Shift+Tab (or F12) the editor below.
+fn transport_and_views(app: &mut SoundApp, key: Key, c: &Chord) -> bool {
     match key {
-        // Transport.
-        Key::Space if shift => run(app, "transport.play", json!({})),
-        Key::Space if cmd => run(app, "transport.play_selection", json!({})),
-        Key::F9 if plain => run(app, "transport.record", json!({})),
-        Key::O if plain => run(app, "options.click", json!({})),
-        Key::L if cmd => run(app, "options.loop_playback", json!({})),
-        // Views: Tab swaps the arrangement and the mixer, Shift+Tab (or F12) the editor below.
-        Key::Tab if plain => run(app, "window.toggle_mix_edit", json!({})),
-        Key::Tab if shift => run(app, "window.midi_editor", json!({})),
-        Key::F12 if plain => run(app, "window.midi_editor", json!({})),
-        Key::B if cmd_alt => run(app, "window.clip_list", json!({})),
-        Key::M if cmd_alt => run(app, "window.toggle_mix_edit", json!({})),
-        // Editing.
-        Key::E if cmd => run(app, "edit.separate", json!({})),
-        Key::J if cmd => run(app, "edit.consolidate", json!({})),
-        Key::J if cmd_shift => run(app, "edit.trim_to_selection", json!({})),
-        Key::I if cmd => run(app, "edit.insert_silence", json!({})),
-        Key::U if cmd => run(app, "clip.quantize_to_grid", json!({})),
-        Key::R if cmd => run(app, "clip.rename", json!({})),
-        Key::F if cmd_alt => run(app, "edit.fades_create", json!({})),
-        Key::Y if cmd => run(app, "edit.redo", json!({})),
-        Key::Num0 if plain => run(app, "edit.mute_clips", json!({})),
-        Key::R if plain => reverse(app),
-        // Tracks.
-        Key::T if cmd => new_track(app, "audio", "Audio"),
-        Key::T if cmd_shift => new_track(app, "instrument", "MIDI"),
-        Key::T if cmd_alt => new_track(app, "aux", "Return"),
-        Key::G if cmd => group(app),
-        Key::G if cmd_shift => ungroup(app),
-        Key::S if plain => run(app, "mix.solo", json!({})),
-        Key::C if plain => run(app, "mix.record_arm", json!({})),
-        Key::F1 | Key::F2 | Key::F3 | Key::F4 | Key::F5 | Key::F6 | Key::F7 | Key::F8 if plain => {
-            let n = [Key::F1, Key::F2, Key::F3, Key::F4, Key::F5, Key::F6, Key::F7, Key::F8].iter().position(|k| *k == key).unwrap_or(0);
-            toggle_track(app, n);
-        }
-        // Grid, snap and draw.
-        Key::Num1 if cmd => run(app, "view.grid", json!({"step": -1})),
-        Key::Num2 if cmd => run(app, "view.grid", json!({"step": 1})),
-        Key::Num4 if cmd => toggle_snap(app),
-        Key::B if plain => toggle_draw(app),
-        // Zoom: +/- around the selection, Z into it, X back out.
-        Key::Plus | Key::Equals if plain => run(app, "view.zoom_in", json!({})),
-        Key::Minus if plain => run(app, "view.zoom_out", json!({})),
-        Key::Z if plain => crate::edit_window::zoom_toggle(app),
-        Key::X if plain => run(app, "view.zoom_toggle_cancel", json!({})),
+        Key::Space if c.shift => run(app, "transport.play", json!({})),
+        Key::Space if c.cmd => run(app, "transport.play_selection", json!({})),
+        Key::F9 if c.plain => run(app, "transport.record", json!({})),
+        Key::O if c.plain => run(app, "options.click", json!({})),
+        Key::L if c.cmd => run(app, "options.loop_playback", json!({})),
+        Key::Tab if c.plain => run(app, "window.toggle_mix_edit", json!({})),
+        Key::Tab if c.shift => run(app, "window.midi_editor", json!({})),
+        Key::F12 if c.plain => run(app, "window.midi_editor", json!({})),
+        Key::B if c.cmd_alt => run(app, "window.clip_list", json!({})),
+        Key::M if c.cmd_alt => run(app, "window.toggle_mix_edit", json!({})),
+        _ => return false,
+    }
+    true
+}
+
+/// Clip and selection editing.
+fn editing(app: &mut SoundApp, key: Key, c: &Chord) -> bool {
+    match key {
+        Key::E if c.cmd => run(app, "edit.separate", json!({})),
+        Key::J if c.cmd => run(app, "edit.consolidate", json!({})),
+        Key::J if c.cmd_shift => run(app, "edit.trim_to_selection", json!({})),
+        Key::I if c.cmd => run(app, "edit.insert_silence", json!({})),
+        Key::U if c.cmd => run(app, "clip.quantize_to_grid", json!({})),
+        Key::R if c.cmd => run(app, "clip.rename", json!({})),
+        Key::F if c.cmd_alt => run(app, "edit.fades_create", json!({})),
+        Key::Y if c.cmd => run(app, "edit.redo", json!({})),
+        Key::Num0 if c.plain => run(app, "edit.mute_clips", json!({})),
+        Key::R if c.plain => reverse(app),
+        _ => return false,
+    }
+    true
+}
+
+/// New tracks, groups, solo, arm and the F1–F8 track switches.
+fn tracks(app: &mut SoundApp, key: Key, c: &Chord) -> bool {
+    const F_KEYS: [Key; 8] = [Key::F1, Key::F2, Key::F3, Key::F4, Key::F5, Key::F6, Key::F7, Key::F8];
+    match key {
+        Key::T if c.cmd => new_track(app, "audio", "Audio"),
+        Key::T if c.cmd_shift => new_track(app, "instrument", "MIDI"),
+        Key::T if c.cmd_alt => new_track(app, "aux", "Return"),
+        Key::G if c.cmd => group(app),
+        Key::G if c.cmd_shift => ungroup(app),
+        Key::S if c.plain => run(app, "mix.solo", json!({})),
+        Key::C if c.plain => run(app, "mix.record_arm", json!({})),
+        _ if c.plain && F_KEYS.contains(&key) => toggle_track(app, F_KEYS.iter().position(|k| *k == key).unwrap_or(0)),
+        _ => return false,
+    }
+    true
+}
+
+/// Grid, snap, draw and zoom: +/- around the selection, Z into it, X back out.
+fn grid_and_zoom(app: &mut SoundApp, key: Key, c: &Chord) -> bool {
+    match key {
+        Key::Num1 if c.cmd => run(app, "view.grid", json!({"step": -1})),
+        Key::Num2 if c.cmd => run(app, "view.grid", json!({"step": 1})),
+        Key::Num4 if c.cmd => toggle_snap(app),
+        Key::B if c.plain => toggle_draw(app),
+        Key::Plus | Key::Equals if c.plain => run(app, "view.zoom_in", json!({})),
+        Key::Minus if c.plain => run(app, "view.zoom_out", json!({})),
+        Key::Z if c.plain => crate::edit_window::zoom_toggle(app),
+        Key::X if c.plain => run(app, "view.zoom_toggle_cancel", json!({})),
         // The classic single keys this scheme gives other meanings or none: T/R zoom, ` mode cycle.
-        Key::T | Key::Backtick if plain => {}
+        Key::T | Key::Backtick if c.plain => {}
         _ => return false,
     }
     true

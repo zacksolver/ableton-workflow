@@ -43,6 +43,8 @@ fn delete_and_backspace_clear_the_edit_selection() {
 #[test]
 fn delete_with_nothing_selected_or_in_the_mix_window_changes_nothing() {
     let (ctx, mut app) = rig(OperatingSystem::Nix);
+    // An idle frame first: the key scheme applies its tool and grid defaults on the first one.
+    ctx.run_ui(RawInput::default(), |ui| shortcuts::handle(&mut app, ui.ctx())).textures_delta.clear();
     let before = app.engine.session().clone();
     press(&ctx, &mut app, Key::Delete, Modifiers::NONE);
     assert!(*app.engine.session() == before, "no selection");

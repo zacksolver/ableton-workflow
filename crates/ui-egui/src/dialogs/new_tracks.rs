@@ -359,11 +359,12 @@ mod tests {
     #[test]
     fn every_kind_is_created_stereo_without_a_format_field() {
         let mut h = harness();
-        assert_eq!(h.get_all_by_role(Role::ComboBox).count(), 1, "only the kind picker");
         for (kind, ..) in KINDS {
             tracks_mut(&mut h).rows[0].kind = kind.id().to_string();
             h.run_steps(2);
-            assert_eq!(h.get_all_by_role(Role::ComboBox).count(), 1, "{kind:?}");
+            for gone in ["Mono", "Stereo", "5.1", "Samples", "Ticks"] {
+                assert!(h.query_by_value(gone).is_none(), "{kind:?} shows {gone}");
+            }
             assert_eq!(tracks(&h).rows[0].params()["format"], "stereo");
         }
     }
