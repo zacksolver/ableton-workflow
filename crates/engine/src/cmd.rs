@@ -23,7 +23,7 @@ mod file;
 mod health;
 mod instrument;
 mod midi;
-mod mix;
+pub(crate) mod mix;
 mod more_util;
 mod options;
 mod plugin_state;

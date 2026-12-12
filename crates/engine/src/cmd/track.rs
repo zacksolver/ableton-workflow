@@ -29,6 +29,15 @@ pub fn specs() -> Vec<CommandSpec> {
             new_from_input
         ),
         cmd!(
+            "track.new_return",
+            "New Return Track",
+            ["Track"],
+            None,
+            "{name?} — a stereo aux fed by a new bus (A Return, B Return…), with a send to it at -144 dB on every audio and instrument track that has a free send slot → {track, bus, sends}",
+            always,
+            new_return
+        ),
+        cmd!(
             noundo "track.default_input",
             "Default Input for New Audio Tracks",
             [],
@@ -37,10 +46,26 @@ pub fn specs() -> Vec<CommandSpec> {
             always,
             default_input
         ),
-        cmd!("track.group", "Group...", ["Track"], Some("Cmd+G"), "{name?, tracks?, edit?: true, mix?: true}", has_selection, group),
+        cmd!(
+            "track.group",
+            "Group...",
+            ["Track"],
+            Some("Cmd+G"),
+            "{name?, tracks?, edit?: true, mix?: true} — the tracks take the group's colour",
+            has_selection,
+            group
+        ),
         cmd!("track.ungroup", "Delete Group", [], None, "{group: id|name}", always, delete_group),
         cmd!("track.group_toggle", "Toggle Group Active", [], None, "{group: id|name}", always, toggle_group),
-        cmd!("track.group_modify", "Modify Group", [], None, "{group: id|name, name?, tracks?, edit?, mix?}", always, modify_group),
+        cmd!(
+            "track.group_modify",
+            "Modify Group",
+            [],
+            None,
+            "{group: id|name, name?, tracks? (tracks that join take the group's colour), edit?, mix?}",
+            always,
+            modify_group
+        ),
         cmd!(
             "track.duplicate",
             "Duplicate...",
@@ -382,6 +407,47 @@ fn new_from_input(e: &mut Engine, p: &Value) -> Result<Value> {
     Ok(json!({"tracks": ids, "input": input}))
 }
 
+/// The label of the `n`th return (0 → A, 25 → Z, 26 → AA …).
+fn return_letter(mut n: usize) -> String {
+    let mut out = Vec::new();
+    loop {
+        out.push(char::from(b'A' + (n % 26) as u8));
+        if n < 26 {
+            break;
+        }
+        n = n / 26 - 1;
+    }
+    out.iter().rev().collect()
+}
+
+/// `track.new_return`: a stereo aux on its own bus, with a silent send to it from every audio and
+/// instrument track, so a return is ready to be fed by turning a send up.
+fn new_return(e: &mut Engine, p: &Value) -> Result<Value> {
+    let name = str_param(p, "name").map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
+    let s = e.session_mut();
+    let base = name.unwrap_or_else(|| {
+        let taken = |l: &str| s.busses.iter().any(|b| b.name == format!("{l} Return"));
+        let letter = (0..).map(return_letter).find(|l| !taken(l)).unwrap_or_default();
+        format!("{letter} Return")
+    });
+    let bus_name = unique_folder_bus_name(s, &base, None);
+    let bus = s.add_bus(&bus_name, ChannelFormat::Stereo);
+    // `add_track` places the new track after the others and before the master.
+    let track = s.add_track(TrackKind::Aux, ChannelFormat::Stereo, Some(&base));
+    if let Some(t) = s.track_mut(track) {
+        t.mixer.input = Route::Bus(bus);
+    }
+    let mut sends = 0;
+    for t in s.tracks.iter_mut().filter(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Instrument)) {
+        if let Some(slot) = t.mixer.sends.iter_mut().take(soundcraft_model::SEND_SLOTS).find(|x| x.is_none()) {
+            *slot = Some(soundcraft_model::SendSlot::new(Route::Bus(bus)));
+            sends += 1;
+        }
+    }
+    s.edit.selected_tracks = vec![track];
+    Ok(json!({"track": track, "bus": bus, "sends": sends}))
+}
+
 fn new_track_row(e: &mut Engine, p: &Value) -> Result<Vec<TrackId>> {
     let count = i64_or(p, "count", 1).clamp(1, 128);
     let kind = match str_param(p, "kind") {
@@ -455,6 +521,12 @@ fn group(e: &mut Engine, p: &Value) -> Result<Value> {
     let letter = (b'a'..=b'z').map(char::from).find(|c| !s.groups.iter().any(|g| g.letter == *c)).unwrap_or('z');
     let name = str_param(p, "name").map_or_else(|| format!("Group {}", s.groups.len() + 1), str::to_string);
     let color = s.next_track_color();
+    // Members take the group's colour, so a group reads as one block in the edit and mix windows.
+    for t in &tracks {
+        if let Some(tr) = s.track_mut(*t) {
+            tr.color = color;
+        }
+    }
     s.groups.push(Group {
         id,
         name,
@@ -537,12 +609,22 @@ fn modify_group(e: &mut Engine, p: &Value) -> Result<Value> {
     if let Some(n) = name {
         gr.name = n;
     }
+    // Tracks that join take the group's colour; members that stay keep theirs.
+    let mut joined = Vec::new();
     if let Some(m) = members {
+        joined = m.iter().copied().filter(|t| !gr.members.contains(t)).collect();
         gr.members = m;
     }
     gr.edit = bool_or(p, "edit", gr.edit);
     gr.mix = bool_or(p, "mix", gr.mix);
-    Ok(json!({"group": g, "name": gr.name, "tracks": gr.members, "edit": gr.edit, "mix": gr.mix}))
+    let reply = json!({"group": g, "name": gr.name, "tracks": gr.members, "edit": gr.edit, "mix": gr.mix});
+    let color = gr.color;
+    for t in joined {
+        if let Some(tr) = s.track_mut(t) {
+            tr.color = color;
+        }
+    }
+    Ok(reply)
 }
 
 fn duplicate(e: &mut Engine, p: &Value) -> Result<Value> {

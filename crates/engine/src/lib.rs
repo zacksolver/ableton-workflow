@@ -29,6 +29,7 @@ use std::sync::Arc;
 
 use dirty::same_document;
 
+pub use cmd::mix::{balance_of, balance_pans};
 pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command};
 pub use soundcraft_model as model;
 

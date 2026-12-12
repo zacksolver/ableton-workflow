@@ -11,7 +11,15 @@ use soundcraft_model::{AutoParam, AutomationMode, INSERT_SLOTS, Insert, SEND_SLO
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!("mix.volume", "Set Volume", [], None, "{tracks?, db: -144..12 | delta_db}", has_selection, volume),
-        cmd!("mix.pan", "Set Pan", [], None, "{tracks?, pan: -1..1, index?: 0|1 (stereo: required, 0 = left, 1 = right)}", has_selection, pan),
+        cmd!(
+            "mix.pan",
+            "Set Pan",
+            [],
+            None,
+            "{tracks?, pan: -1..1, index?: 0|1 (0 = left, 1 = right)} — on a stereo track without `index`, `pan` is a balance that moves both channels: 0 full width, -1 both hard left, 1 both hard right",
+            has_selection,
+            pan
+        ),
         cmd!("mix.mute", "Mute", [], Some("Shift+M"), "{tracks?, value?: bool}", has_selection, |e, p| toggle(
             e,
             p,
@@ -280,9 +288,10 @@ fn pan(e: &mut Engine, p: &Value) -> Result<Value> {
     let tracks = tracks_required(e, "mix.pan", p)?;
     let v = (p.get("pan").and_then(Value::as_f64).filter(|v| v.is_finite()).ok_or_else(|| bad("mix.pan", "`pan` (number) required"))? as f32)
         .clamp(-1.0, 1.0);
-    // A stereo track has one panner per channel, so it must say which: moving only the left one
-    // by default folded the left channel into the right. An index the track lacks is an error too.
-    // `null` means no index, as with `slot`. `i64_or` rounds, so the number has to be whole already.
+    // A stereo track has one panner per channel. With `index` only that channel moves; without
+    // it `pan` is a balance that moves both together (moving only the left one used to fold the
+    // left channel into the right). An index the track lacks is an error. `null` means no index,
+    // as with `slot`. `i64_or` rounds, so the number has to be whole already.
     let idx = match p.get("index") {
         None | Some(Value::Null) => None,
         Some(i) => {
@@ -292,21 +301,42 @@ fn pan(e: &mut Engine, p: &Value) -> Result<Value> {
     };
     let s = e.session_mut();
     for tr in tracks.iter().filter_map(|t| s.track(*t)) {
-        match (idx, tr.mixer.pan.len()) {
-            (None, 2) => return Err(bad("mix.pan", format!("`{}` is stereo: give `index` 0 (left channel) or 1 (right channel)", tr.name))),
-            (Some(1), 1) => return Err(bad("mix.pan", format!("`{}` is mono: its only panner is `index` 0", tr.name))),
-            _ => {}
+        if idx == Some(1) && tr.mixer.pan.len() == 1 {
+            return Err(bad("mix.pan", format!("`{}` is mono: its only panner is `index` 0", tr.name)));
         }
     }
-    let idx = idx.unwrap_or(0);
     for t in &tracks {
-        if let Some(tr) = s.track_mut(*t)
-            && let Some(slot) = tr.mixer.pan.get_mut(idx)
-        {
-            *slot = v;
+        if let Some(tr) = s.track_mut(*t) {
+            match (idx, tr.mixer.pan.as_mut_slice()) {
+                (None, [l, r]) => [*l, *r] = balance_pans(v),
+                (i, pans) => {
+                    if let Some(slot) = pans.get_mut(i.unwrap_or(0)) {
+                        *slot = v;
+                    }
+                }
+            }
         }
     }
     Ok(json!({"pan": v}))
+}
+
+/// The left and right panners of a stereo track for one balance value (-1..1): 0 keeps full
+/// width, and moving either way narrows the image towards that side until both are hard over.
+pub fn balance_pans(pan: f32) -> [f32; 2] {
+    let pan = if pan.is_finite() { pan.clamp(-1.0, 1.0) } else { 0.0 };
+    [(-1.0 + 2.0 * pan).clamp(-1.0, 1.0), (1.0 + 2.0 * pan).clamp(-1.0, 1.0)]
+}
+
+/// The balance a track's panners show on one knob: the inverse of [`balance_pans`] for a stereo
+/// pair, the panner itself for a mono track, and centre for a track without one.
+pub fn balance_of(pans: &[f32]) -> f32 {
+    let v = match pans {
+        [] => 0.0,
+        [l, r, ..] if *l <= -1.0 + 1e-4 => (r - 1.0) / 2.0,
+        [l, _, ..] => (l + 1.0) / 2.0,
+        [m] => *m,
+    };
+    if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 }
 }
 
 fn solo(e: &mut Engine, p: &Value) -> Result<Value> {
