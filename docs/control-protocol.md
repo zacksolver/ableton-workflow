@@ -101,7 +101,8 @@ Appearance defaults to Dark. `ui.theme {"mode":"system"}` follows the appearance
 the native or web integration at launch and on later frames, while the saved choice stays System.
 When the integration cannot report an appearance, as on Linux, System reads the desktop's
 settings portal (`org.freedesktop.appearance` `color-scheme`) and follows its changes; without
-a portal answer it uses Dark. Manual Light and Dark stay fixed when the OS appearance changes.
+a portal answer it uses Dark. Manual Light and Dark stay fixed when the OS appearance changes. `ui.theme {"mode":"vintage"}` picks
+Vintage, a fixed dark palette in warm studio-hardware tones that ignores the OS appearance.
 An offscreen render without `--system-theme` supplies no OS appearance and therefore resolves
 System to Dark, or on Linux to the desktop's portal setting when one is available.
 

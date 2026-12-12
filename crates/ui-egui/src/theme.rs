@@ -2,10 +2,29 @@
 
 use egui::{Color32, FontFamily, FontId};
 use soundcraft_model::EditMode;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
-/// Whether the Light palette is active. Dark is the default (the incumbent is dark-only).
-static LIGHT_THEME: AtomicBool = AtomicBool::new(false);
+/// Which painted palette is active. Dark is the default (the incumbent is dark-only).
+static PALETTE: AtomicU8 = AtomicU8::new(Palette::Dark as u8);
+
+/// The palette every panel paints with, resolved from the Appearance setting each frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Palette {
+    Dark = 0,
+    Light = 1,
+    /// Studio hardware: walnut and charcoal faceplates, cream labels, lamp-amber readouts.
+    Vintage = 2,
+}
+
+impl Palette {
+    pub const fn tokens(self) -> Tokens {
+        match self {
+            Self::Dark => Tokens::DARK,
+            Self::Light => Tokens::LIGHT,
+            Self::Vintage => Tokens::VINTAGE,
+        }
+    }
+}
 
 /// Unit tests that change or read the process-wide palette must own it until their assertions
 /// finish. The lock is re-entrant per thread, so a test may hold it and still build apps
@@ -67,7 +86,7 @@ mod palette_lock {
     }
 }
 
-/// The Appearance setting (`ui.theme {mode}`). Dark by default; System and Light are opt-in.
+/// The Appearance setting (`ui.theme {mode}`). Dark by default; System, Light and Vintage are opt-in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
@@ -75,16 +94,18 @@ pub enum ThemeMode {
     Light,
     #[default]
     Dark,
+    Vintage,
 }
 
 impl ThemeMode {
-    pub const ALL: [Self; 3] = [Self::Dark, Self::Light, Self::System];
+    pub const ALL: [Self; 4] = [Self::Dark, Self::Light, Self::Vintage, Self::System];
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::System => "System",
             Self::Light => "Light",
             Self::Dark => "Dark",
+            Self::Vintage => "Vintage",
         }
     }
 
@@ -94,6 +115,7 @@ impl ThemeMode {
             Self::System => "system",
             Self::Light => "light",
             Self::Dark => "dark",
+            Self::Vintage => "vintage",
         }
     }
 
@@ -406,8 +428,78 @@ impl Tokens {
         slot_mark: Color32::from_rgb(92, 95, 102),
     };
 
+    /// Vintage studio hardware, our own palette: warm charcoal faceplates on a walnut-dark window,
+    /// cream label text, lamp-amber counters and lit keys, tape-dark lanes. Edit-mode keys keep Dark's fills.
+    pub const VINTAGE: Tokens = Tokens {
+        window_bg: Color32::from_rgb(26, 21, 17),
+        panel_bg: Color32::from_rgb(42, 37, 32),
+        panel_bg2: Color32::from_rgb(52, 45, 38),
+        toolbar_bg: Color32::from_rgb(36, 31, 26),
+        toolbar_group: Color32::from_rgb(27, 23, 19),
+        border: Color32::from_rgb(13, 10, 8),
+        border_light: Color32::from_rgb(82, 70, 57),
+        edge_light: Color32::from_rgba_premultiplied(26, 22, 16, 26),
+        text: Color32::from_rgb(237, 227, 204),
+        text_dim: Color32::from_rgb(186, 173, 148),
+        text_dark: Color32::from_rgb(28, 20, 12),
+        header_text: Color32::from_rgb(228, 214, 186),
+        counter_bg: Color32::from_rgb(18, 12, 6),
+        counter_text: Color32::from_rgb(255, 196, 98),
+        counter_label: Color32::from_rgb(222, 202, 162),
+        accent: Color32::from_rgb(186, 128, 52),
+        accent_dark: Color32::from_rgb(132, 90, 38),
+        button: Color32::from_rgb(68, 59, 49),
+        button_hi: Color32::from_rgb(90, 78, 64),
+        button_border: Color32::from_rgb(16, 12, 9),
+        name_field: Color32::from_rgb(236, 225, 198),
+        name_field_sel: Color32::from_rgb(250, 241, 219),
+        ruler_bg: Color32::from_rgb(46, 40, 34),
+        ruler_label_bg: Color32::from_rgb(46, 40, 34),
+        ruler_text: Color32::from_rgb(216, 199, 166),
+        ruler_tick: Color32::from_rgb(112, 97, 78),
+        marker_ruler: Color32::from_rgb(52, 45, 38),
+        playlist_bg: Color32::from_rgb(23, 20, 17),
+        playlist_alt: Color32::from_rgb(30, 26, 22),
+        playlist_lane: Color32::from_rgb(19, 16, 13),
+        grid_line: Color32::from_rgb(44, 38, 32),
+        bar_line: Color32::from_rgb(68, 59, 48),
+        selection: Color32::from_rgba_premultiplied(80, 58, 26, 110),
+        playhead: Color32::from_rgb(238, 90, 64),
+        solo: Color32::from_rgb(234, 192, 72),
+        mute: Color32::from_rgb(224, 134, 54),
+        rec: Color32::from_rgb(222, 72, 52),
+        meter_green: Color32::from_rgb(156, 192, 92),
+        meter_yellow: Color32::from_rgb(242, 196, 92),
+        meter_red: Color32::from_rgb(232, 82, 52),
+        fader_track: Color32::from_rgb(14, 11, 9),
+        strip_bg: Color32::from_rgb(52, 46, 40),
+        strip_section: Color32::from_rgb(40, 35, 30),
+        slot_bg: Color32::from_rgb(30, 26, 22),
+        menu_bar: Color32::from_rgb(22, 18, 15),
+        group_border: Color32::from_rgb(10, 8, 6),
+        counter_off: Color32::from_rgb(52, 40, 22),
+        counter_border: Color32::from_rgb(72, 60, 46),
+        counter_rule: Color32::from_rgb(48, 40, 30),
+        tool_bracket_off: Color32::from_rgb(82, 70, 57),
+        row_selected: Color32::from_rgb(90, 70, 42),
+        header_selected: Color32::from_rgb(76, 63, 47),
+        strip_selected: Color32::from_rgb(80, 67, 51),
+        universe_bg: Color32::from_rgb(18, 15, 12),
+        meter_bg: Color32::from_rgb(16, 12, 9),
+        meter_clip_off: Color32::from_rgb(62, 26, 18),
+        knob_bg: Color32::from_rgb(32, 27, 23),
+        knob_ring: Color32::from_rgb(206, 188, 150),
+        knob_pointer: Color32::from_rgb(242, 230, 202),
+        section_label: Color32::from_rgb(228, 212, 182),
+        slot_well: Color32::from_rgb(46, 40, 34),
+        slot_empty: Color32::from_rgb(40, 35, 30),
+        slot_face: [Color32::from_rgb(112, 97, 78), Color32::from_rgb(90, 77, 62)],
+        slot_mark: Color32::from_rgb(204, 186, 150),
+        ..Tokens::DARK
+    };
+
     pub fn current() -> Tokens {
-        if is_light() { Self::LIGHT } else { Self::DARK }
+        palette().tokens()
     }
 
     /// Fill of the edit-mode key while `mode` is the active one.
@@ -424,18 +516,34 @@ impl Tokens {
     }
 }
 
+/// The active palette.
+pub fn palette() -> Palette {
+    match PALETTE.load(Ordering::Relaxed) {
+        1 => Palette::Light,
+        2 => Palette::Vintage,
+        _ => Palette::Dark,
+    }
+}
+
 /// Whether the Light palette is the active one.
 pub fn is_light() -> bool {
-    LIGHT_THEME.load(Ordering::Relaxed)
+    palette() == Palette::Light
 }
 
 /// Resolve each frame from the integration's current OS appearance, or on Linux the desktop's own
 /// setting when egui reports none. Unknown uses Dark.
-pub fn wants_light(ctx: &egui::Context, mode: ThemeMode) -> bool {
+pub fn wants_palette(ctx: &egui::Context, mode: ThemeMode) -> Palette {
     match mode {
-        ThemeMode::Light => true,
-        ThemeMode::Dark => false,
-        ThemeMode::System => crate::appearance::resolve(ctx.system_theme(), || crate::appearance::desktop_theme(ctx)) == Some(egui::Theme::Light),
+        ThemeMode::Light => Palette::Light,
+        ThemeMode::Dark => Palette::Dark,
+        ThemeMode::Vintage => Palette::Vintage,
+        ThemeMode::System => {
+            if crate::appearance::resolve(ctx.system_theme(), || crate::appearance::desktop_theme(ctx)) == Some(egui::Theme::Light) {
+                Palette::Light
+            } else {
+                Palette::Dark
+            }
+        }
     }
 }
 
@@ -486,9 +594,10 @@ pub fn mono(size: f32) -> FontId {
     FontId::new(size, FontFamily::Monospace)
 }
 
-/// Make `light` (or dark) the active palette and apply its visuals. Call only when it changes.
-pub fn apply(ctx: &egui::Context, light: bool) {
-    LIGHT_THEME.store(light, Ordering::Relaxed);
+/// Make `palette` the active one and apply its visuals. Call only when it changes.
+pub fn apply(ctx: &egui::Context, palette: Palette) {
+    PALETTE.store(palette as u8, Ordering::Relaxed);
+    let light = palette == Palette::Light;
     let t = Tokens::current();
     let mut v = if light { egui::Visuals::light() } else { egui::Visuals::dark() };
     v.panel_fill = t.panel_bg;
@@ -583,6 +692,25 @@ mod tests {
         assert_eq!(app.ui.theme, ThemeMode::Light);
         assert_eq!(app.run("ui.theme", json!({"mode": "system"})), Ok(json!({"mode": "system"})));
         assert!(crate::menus::UI_COMMANDS.iter().any(|c| c.0 == "ui.theme"));
+    }
+
+    #[test]
+    fn vintage_mode_paints_with_its_own_dark_palette_whatever_the_system_says() {
+        let _palette = lock_test_palette();
+        let ctx = egui::Context::default();
+        crate::framework::install_headless(&ctx);
+        let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
+        assert_eq!(app.run("ui.theme", json!({"mode": "vintage"})), Ok(json!({"mode": "vintage"})));
+        for system_theme in [Some(egui::Theme::Light), Some(egui::Theme::Dark), None] {
+            ctx.run_ui(egui::RawInput { system_theme, ..Default::default() }, |ui| app.logic(ui.ctx())).textures_delta.clear();
+            assert_eq!(palette(), Palette::Vintage);
+            assert!(!is_light());
+            assert_ne!(Tokens::current().panel_bg, Tokens::DARK.panel_bg);
+            assert!(!ctx.global_style().visuals.dark_mode == is_light());
+        }
+        app.run("ui.theme", json!({"mode": "dark"})).unwrap();
+        ctx.run_ui(egui::RawInput::default(), |ui| app.logic(ui.ctx())).textures_delta.clear();
+        assert_eq!(palette(), Palette::Dark);
     }
 
     #[test]
@@ -705,7 +833,7 @@ mod tests {
             (a.max(b) + 0.05) / (a.min(b) + 0.05)
         }
         let modes = [EditMode::Shuffle, EditMode::Spot, EditMode::Slip, EditMode::Grid, EditMode::GridRelative];
-        for (name, t) in [("dark", Tokens::DARK), ("light", Tokens::LIGHT)] {
+        for (name, t) in [("dark", Tokens::DARK), ("light", Tokens::LIGHT), ("vintage", Tokens::VINTAGE)] {
             for (i, a) in modes.into_iter().enumerate() {
                 let fill = t.edit_mode_on(a);
                 assert_ne!(fill, t.mode_off, "{name}: {a:?} active must differ from inactive");

@@ -206,10 +206,10 @@ impl SoundApp {
                 ctx.request_repaint();
             }
         }
-        let light = theme::wants_light(ctx, self.ui.theme);
-        if self.theme_applied != Some(light) || theme::is_light() != light {
-            theme::apply(ctx, light);
-            self.theme_applied = Some(light);
+        let palette = theme::wants_palette(ctx, self.ui.theme);
+        if self.theme_applied != Some(palette) || theme::palette() != palette {
+            theme::apply(ctx, palette);
+            self.theme_applied = Some(palette);
         }
         crate::arm_follow::follow(self);
         crate::input_track::sync(self);
