@@ -18,7 +18,8 @@ fn right_click(h: &mut Harness<SoundApp>, at: Pos2) {
 fn right_click_on_a_track_name_opens_the_track_menu() {
     let mut engine = soundcraft_engine::Engine::default();
     engine.execute("track.new", &serde_json::json!({"name": "Voice"})).unwrap();
-    let app = SoundApp::new(engine, None, Services::default());
+    let mut app = SoundApp::new(engine, None, Services::default());
+    app.ui.key_scheme = soundcraft_ui_egui::preferences::KeyScheme::Classic;
     let mut h = Harness::builder()
         .with_context_setup(soundcraft_ui_egui::framework::install_headless)
         .with_size(vec2(1400.0, 900.0))

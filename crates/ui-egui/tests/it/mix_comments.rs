@@ -23,6 +23,7 @@ fn mix(views: Views) -> Harness<'static, SoundApp> {
 
 fn mix_sized(views: Views, height: f32) -> Harness<'static, SoundApp> {
     let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
+    app.ui.key_scheme = soundcraft_ui_egui::preferences::KeyScheme::Classic;
     for name in ["Kick", "Keys"] {
         app.run("track.new", json!({"name": name})).unwrap();
     }

@@ -10,6 +10,7 @@ use soundcraft_ui_egui::{MainWindow, Services, SoundApp};
 
 fn harness(engine: soundcraft_engine::Engine, window: MainWindow) -> Harness<'static, SoundApp> {
     let mut app = SoundApp::new(engine, None, Services::default());
+    app.ui.key_scheme = soundcraft_ui_egui::preferences::KeyScheme::Classic;
     app.ui.window = window;
     app.run("view.edit_inserts_ae", json!({})).unwrap();
     app.run("track.height", json!({"tracks": ["Vox"], "height": "medium"})).unwrap();

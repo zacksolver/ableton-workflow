@@ -19,10 +19,6 @@ fn column(panels: Vec<Panel>, active: usize, width: f32) -> Column<Panel> {
     Column::new(vec![Group::new(panels, active)]).with_width(width)
 }
 
-fn dock(side: DockEdge, panel: Panel, width: f32) -> Node<Panel> {
-    Node::dock(side, vec![column(vec![panel], 0, width)])
-}
-
 fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(width, height))
 }
@@ -44,19 +40,13 @@ fn dock_columns(h: &egui_kittest::Harness<'_, SoundApp>, side: DockEdge) -> Vec<
 fn default_layouts_put_the_side_lists_in_full_height_dock_columns() {
     let edit = docking::edit_default();
     let session = Node::split(Axis::Y, SplitSize::FixedSecond(MIDI_HEIGHT + 28.0), tabs(Panel::Canvas), tabs(Panel::Midi));
-    let expected = Node::split(
-        Axis::X,
-        SplitSize::FixedFirst(TRACKS_WIDTH),
-        dock(DockEdge::Start, Panel::Tracks, TRACKS_WIDTH),
-        Node::split(Axis::X, SplitSize::FixedSecond(CLIPS_WIDTH), session, dock(DockEdge::End, Panel::Clips, CLIPS_WIDTH)),
-    );
+    let start = Column::new(vec![Group::new(vec![Panel::Clips], 0), Group::new(vec![Panel::Tracks], 0)]).with_width(CLIPS_WIDTH);
+    let expected = Node::split(Axis::X, SplitSize::FixedFirst(CLIPS_WIDTH), Node::dock(DockEdge::Start, vec![start]), session);
     assert_eq!(edit.layout().root, Some(expected));
     assert_eq!((TRACKS_WIDTH, CLIPS_WIDTH, MIDI_HEIGHT), (168.0, 230.0, 320.0));
+    // The Mix window shows the mixer alone: Tracks and Groups opens beside it on request.
     let mix = docking::mix_default();
-    assert_eq!(
-        mix.layout().root,
-        Some(Node::split(Axis::X, SplitSize::FixedFirst(TRACKS_WIDTH), dock(DockEdge::Start, Panel::Tracks, TRACKS_WIDTH), tabs(Panel::Canvas)))
-    );
+    assert_eq!(mix.layout().root, Some(tabs(Panel::Canvas)));
     for workspace in [&edit, &mix] {
         let floating: Vec<_> = workspace.layout().floating.iter().map(|window| (window.panels().copied().collect::<Vec<_>>(), window.rect)).collect();
         assert_eq!(floating, [(vec![Panel::Memory], rect(160.0, 120.0, 480.0, 280.0)), (vec![Panel::History], rect(680.0, 120.0, 260.0, 300.0))]);
@@ -65,17 +55,18 @@ fn default_layouts_put_the_side_lists_in_full_height_dock_columns() {
     docking::validate(&edit).unwrap();
     docking::validate_mix(&mix).unwrap();
 
-    // Drawn: the docks run the window's height at its sides, and the MIDI editor sits under the
-    // session view between them.
+    // Drawn: the start dock runs the window's height with Clips over Tracks and Groups, and the
+    // MIDI editor sits under the session view beside it.
     let width = 1400.0;
     let mut h = harness(Some(UiState { show_midi_editor: true, ..Default::default() }), width, 1.0);
     h.run_steps(3);
     let tracks = h.get_by_role_and_label(Role::Tab, "Tracks and Groups").rect();
     let clips = h.get_by_role_and_label(Role::Tab, "Clips").rect();
     let midi = h.ctx.data(|data| data.get_temp::<Rect>(egui::Id::unique("soundcraft-midi-body"))).unwrap();
-    assert!(tracks.left() < TRACKS_WIDTH && clips.right() > width - CLIPS_WIDTH, "tracks {tracks:?}, clips {clips:?}");
-    assert!(midi.left() >= TRACKS_WIDTH && midi.right() <= width - CLIPS_WIDTH, "midi {midi:?}");
-    assert!(midi.height() > MIDI_HEIGHT / 2.0 && midi.top() > clips.bottom(), "midi {midi:?}");
+    assert!(tracks.left() < CLIPS_WIDTH && clips.left() < CLIPS_WIDTH, "tracks {tracks:?}, clips {clips:?}");
+    assert!(clips.bottom() <= tracks.top(), "Clips sits above Tracks and Groups: clips {clips:?}, tracks {tracks:?}");
+    assert!(midi.left() >= CLIPS_WIDTH && midi.right() <= width, "midi {midi:?}");
+    assert!(midi.height() > MIDI_HEIGHT / 2.0 && midi.top() > clips.top(), "midi {midi:?}");
 }
 
 #[test]
@@ -101,8 +92,9 @@ fn a_panel_without_a_recorded_place_reopens_at_its_default_place() {
         h.state_mut().run("ui.dock", json!({"operation":"open","panel":panel})).unwrap();
     }
     h.run_steps(4);
-    assert_eq!(dock_columns(&h, DockEdge::Start), [column(vec![Panel::Tracks], 0, TRACKS_WIDTH)]);
-    assert_eq!(dock_columns(&h, DockEdge::End), [column(vec![Panel::Clips], 0, CLIPS_WIDTH)]);
+    // Both lists default to the start dock: the second joins the dock the first made.
+    assert_eq!(dock_columns(&h, DockEdge::Start), [column(vec![Panel::Tracks, Panel::Clips], 1, TRACKS_WIDTH)]);
+    assert!(dock_columns(&h, DockEdge::End).is_empty());
     let layout = h.state().ui.docking.layout();
     let midi = layout.location(&Panel::Midi).unwrap();
     assert_eq!((midi.anchor, midi.placement), (Some(Panel::Canvas), DockPlacement::Split(DockSide::Bottom)));
@@ -125,7 +117,8 @@ fn a_panel_without_a_recorded_place_reopens_at_its_default_place() {
     h.state_mut().run("window.track_list", json!({})).unwrap();
     h.run_steps(4);
     let groups: Vec<_> = dock_columns(&h, DockEdge::Start).iter().flat_map(|column| column.groups.iter().map(|group| group.panels.clone())).collect();
-    assert_eq!(groups, [vec![Panel::History, Panel::Tracks]]);
+    // The first group holds Clips (the default dock's top group), not History's group below it.
+    assert_eq!(groups, [vec![Panel::Clips, Panel::Tracks], vec![Panel::History]]);
     assert_eq!(h.state().ui.docking.layout().panel_state(&Panel::Tracks), craft_behavior::dock::PanelState::Front);
 }
 
@@ -157,7 +150,7 @@ fn a_recorded_place_whose_anchor_is_gone_reopens_at_its_default_place() {
     h.state_mut().run("ui.dock", json!({"operation":"open","panel":"clips"})).unwrap();
     h.state_mut().run("ui.dock", json!({"operation":"open","panel":"midi"})).unwrap();
     h.run_steps(4);
-    assert_eq!(dock_columns(&h, DockEdge::End), [column(vec![Panel::Clips], 0, CLIPS_WIDTH)]);
+    assert_eq!(dock_columns(&h, DockEdge::Start), [column(vec![Panel::Clips], 0, CLIPS_WIDTH)]);
     let midi = h.state().ui.docking.layout().location(&Panel::Midi).unwrap();
     assert_eq!((midi.anchor, midi.placement), (Some(Panel::Canvas), DockPlacement::Split(DockSide::Bottom)));
     assert!(h.state().ui.show_clip_list && h.state().ui.show_midi_editor);
@@ -244,12 +237,12 @@ fn split_frame_settings_load_as_the_dock_defaults_and_dock_layouts_round_trip() 
 #[test]
 fn a_floating_list_closed_beside_its_shown_dock_reopens_floating() {
     let mut h = harness(None, 1400.0, 1.0);
-    // Tracks joins Clips in the end dock, so the end dock stays shown after Clips floats.
+    // Tracks joins Clips in one group, so the start dock stays shown (holding Tracks) after Clips floats.
     h.state_mut().run("ui.dock", json!({"operation":"move","panel":"tracks","target":"clips","zone":"center"})).unwrap();
     h.state_mut().run("ui.dock", json!({"operation":"float","panel":"clips","rect":[300,200,260,320]})).unwrap();
     h.run_steps(4);
     let floated = h.state().ui.docking.layout().floating.iter().find(|w| w.contains(&Panel::Clips)).unwrap().rect;
-    assert!(dock_columns(&h, DockEdge::End).iter().any(|c| c.groups.iter().any(|g| g.panels.contains(&Panel::Tracks))));
+    assert!(dock_columns(&h, DockEdge::Start).iter().any(|c| c.groups.iter().any(|g| g.panels.contains(&Panel::Tracks))));
     h.state_mut().run("ui.dock", json!({"operation":"close","panel":"clips"})).unwrap();
     h.run_steps(4);
     h.state_mut().run("ui.dock", json!({"operation":"open","panel":"clips"})).unwrap();

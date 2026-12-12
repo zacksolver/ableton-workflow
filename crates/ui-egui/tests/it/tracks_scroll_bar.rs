@@ -23,17 +23,19 @@ fn click(h: &mut Harness<'_, SoundApp>, pos: Pos2) {
     }
 }
 
-/// The Tracks list's first row, the leftmost "Kick" painted.
+/// The Tracks list's first row: the "Kick" painted in the lowest scroll area (the Clips list above
+/// it in the same dock column has a "Kick" of its own).
 fn first_row(h: &Harness<'_, SoundApp>) -> Rect {
     h.output()
         .shapes
         .iter()
         .filter_map(|shape| match &shape.shape {
-            Shape::Text(text) if text.galley.job.text == "Kick" => Some(text.visual_bounding_rect()),
+            Shape::Text(text) if text.galley.job.text == "Kick" => Some((shape.clip_rect.min.y, text.visual_bounding_rect())),
             _ => None,
         })
-        .min_by(|a, b| a.min.x.total_cmp(&b.min.x))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
         .unwrap()
+        .1
 }
 
 #[test]

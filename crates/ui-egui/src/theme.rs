@@ -525,6 +525,85 @@ pub fn palette() -> Palette {
     }
 }
 
+/// The materials of the painted hardware look (knobs, lamp keys, needle meters, faceplates). Only
+/// the Vintage palette has them; the others keep their flat widgets.
+#[derive(Clone, Copy, Debug)]
+pub struct Hardware {
+    /// Enamel faceplate, top and bottom of its shading.
+    pub faceplate: [Color32; 2],
+    /// A faceplate's fine brushed grain, drawn as translucent lines.
+    pub grain: Color32,
+    /// Engraved lettering: the cut's shadow above and its lit lip below.
+    pub engrave_shadow: Color32,
+    pub engrave_lip: Color32,
+    /// Screw head, lit side and shaded side, and its slot.
+    pub screw: [Color32; 2],
+    pub screw_slot: Color32,
+    /// Walnut side cheeks: the wood and its darker grain.
+    pub walnut: [Color32; 2],
+    pub walnut_grain: Color32,
+    /// Knob skirt (the knurled rim) and cap, lit and shaded, and the knurl's ridges.
+    pub knob_skirt: [Color32; 2],
+    pub knob_cap: [Color32; 2],
+    pub knob_knurl: Color32,
+    /// The knob's pointer line and the printed scale round it.
+    pub knob_index: Color32,
+    pub knob_scale: Color32,
+    /// A lamp key's dark lens when off.
+    pub lamp_off: Color32,
+    /// Needle meter: backlit face (centre, rim), ink, red zone, needle and bezel.
+    pub vu_face: [Color32; 2],
+    pub vu_ink: Color32,
+    pub vu_red: Color32,
+    pub vu_needle: Color32,
+    pub vu_bezel: Color32,
+    /// Fader cap, lit and shaded, and its grip ridges.
+    pub fader_cap: [Color32; 2],
+    pub fader_grip: Color32,
+    /// An unlit meter segment, as a fraction of its lit colour.
+    pub segment_off: f32,
+    /// A brushed-metal nameplate, top and bottom of its shading, and the ink stamped into it.
+    pub plate: [Color32; 2],
+    pub plate_ink: Color32,
+    /// The rack rail the menu bar is cut from: darker than a faceplate, top and bottom.
+    pub rail: [Color32; 2],
+}
+
+impl Hardware {
+    pub const VINTAGE: Hardware = Hardware {
+        faceplate: [Color32::from_rgb(60, 53, 46), Color32::from_rgb(44, 39, 34)],
+        grain: Color32::from_rgba_premultiplied(9, 8, 7, 9),
+        engrave_shadow: Color32::from_rgba_premultiplied(0, 0, 0, 150),
+        engrave_lip: Color32::from_rgba_premultiplied(26, 24, 20, 26),
+        screw: [Color32::from_rgb(196, 186, 168), Color32::from_rgb(92, 84, 72)],
+        screw_slot: Color32::from_rgb(34, 29, 24),
+        walnut: [Color32::from_rgb(104, 60, 34), Color32::from_rgb(70, 38, 20)],
+        walnut_grain: Color32::from_rgba_premultiplied(22, 10, 4, 70),
+        knob_skirt: [Color32::from_rgb(70, 62, 54), Color32::from_rgb(20, 17, 14)],
+        knob_cap: [Color32::from_rgb(58, 51, 44), Color32::from_rgb(16, 13, 11)],
+        knob_knurl: Color32::from_rgba_premultiplied(0, 0, 0, 120),
+        knob_index: Color32::from_rgb(244, 232, 204),
+        knob_scale: Color32::from_rgb(214, 198, 166),
+        lamp_off: Color32::from_rgb(30, 25, 21),
+        vu_face: [Color32::from_rgb(252, 230, 172), Color32::from_rgb(214, 172, 102)],
+        vu_ink: Color32::from_rgb(40, 28, 18),
+        vu_red: Color32::from_rgb(186, 46, 30),
+        vu_needle: Color32::from_rgb(24, 18, 14),
+        vu_bezel: Color32::from_rgb(14, 11, 9),
+        fader_cap: [Color32::from_rgb(238, 228, 206), Color32::from_rgb(150, 136, 112)],
+        fader_grip: Color32::from_rgba_premultiplied(30, 22, 14, 150),
+        segment_off: 0.16,
+        plate: [Color32::from_rgb(214, 208, 194), Color32::from_rgb(150, 143, 130)],
+        plate_ink: Color32::from_rgb(30, 24, 18),
+        rail: [Color32::from_rgb(40, 35, 30), Color32::from_rgb(24, 20, 17)],
+    };
+}
+
+/// The active palette's hardware materials, when it paints hardware.
+pub fn hardware() -> Option<Hardware> {
+    (palette() == Palette::Vintage).then_some(Hardware::VINTAGE)
+}
+
 /// Whether the Light palette is the active one.
 pub fn is_light() -> bool {
     palette() == Palette::Light

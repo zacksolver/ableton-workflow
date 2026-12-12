@@ -4,6 +4,7 @@ use egui_kittest::kittest::Queryable;
 use serde_json::json;
 use soundcraft_model::{AutoParam, Track, TrackId};
 use soundcraft_ui_egui::edit_window::HEADER_W;
+use soundcraft_ui_egui::preferences::KeyScheme;
 use soundcraft_ui_egui::{Gesture, MainWindow, Services, SoundApp};
 
 const CMD: Modifiers = Modifiers { mac_cmd: true, command: true, ..Modifiers::NONE };
@@ -48,7 +49,13 @@ fn bypassed(h: &Harness<'_, SoundApp>, slot: usize) -> bool {
 }
 
 fn harness(track: &str, height: &str, view: &str) -> (Harness<'static, SoundApp>, TrackId, [f32; 4]) {
+    harness_in(KeyScheme::Live, track, height, view)
+}
+
+/// The Edit window with the given key scheme; the classic header carries the freeze, voice and automation rows.
+fn harness_in(scheme: KeyScheme, track: &str, height: &str, view: &str) -> (Harness<'static, SoundApp>, TrackId, [f32; 4]) {
     let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+    app.ui.key_scheme = scheme;
     app.run(view, json!({})).unwrap();
     app.run("track.height", json!({"tracks": [track], "height": height})).unwrap();
     let id = app.engine.session().track_by_name(track).unwrap().id;
@@ -70,7 +77,7 @@ fn harness(track: &str, height: &str, view: &str) -> (Harness<'static, SoundApp>
 
 #[test]
 fn header_keys_freeze_silence_and_show_automation() {
-    let (mut h, kick_id, row) = harness("Kick", "medium", "view.edit_io");
+    let (mut h, kick_id, row) = harness_in(KeyScheme::Classic, "Kick", "medium", "view.edit_io");
     let at = |x: f32, y: f32| pos2(row[0] + x, row[1] + y);
 
     click(&mut h, at(23.5, 65.5));

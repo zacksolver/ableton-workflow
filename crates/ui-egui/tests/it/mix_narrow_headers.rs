@@ -21,6 +21,7 @@ fn painted_labels(narrow: bool) -> Vec<(String, f32, bool)> {
 
 fn painted_labels_with(narrow: bool, fonts: Option<FontDefinitions>) -> Vec<(String, f32, bool)> {
     let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+    app.ui.key_scheme = soundcraft_ui_egui::preferences::KeyScheme::Classic;
     app.run("window.mix", json!({})).unwrap();
     app.run("view.mix_section", json!({"section": "all"})).unwrap();
     app.run("view.mix_section", json!({"section": "instruments"})).unwrap();

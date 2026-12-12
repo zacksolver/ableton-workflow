@@ -14,6 +14,19 @@ pub fn draw(painter: &Painter, r: Rect, name: &str, c: Color32) {
         "play" => {
             painter.add(Shape::convex_polygon(vec![p(r, 0.28, 0.18), p(r, 0.82, 0.5), p(r, 0.28, 0.82)], c, Stroke::NONE));
         }
+        "view_arrange" => {
+            // Clips laid along three lanes, as on a timeline.
+            for (y, x0, x1) in [(0.28, 0.16, 0.62), (0.5, 0.36, 0.84), (0.72, 0.2, 0.7)] {
+                painter.rect_filled(Rect::from_min_max(p(r, x0, y - 0.07), p(r, x1, y + 0.07)), 1.0, c);
+            }
+        }
+        "view_mixer" => {
+            // Three fader slots with their caps at different heights.
+            for (x, y) in [(0.26, 0.6), (0.5, 0.34), (0.74, 0.52)] {
+                painter.line_segment([p(r, x, 0.16), p(r, x, 0.84)], Stroke::new(s.width * 0.6, c));
+                painter.rect_filled(Rect::from_min_max(p(r, x - 0.09, y - 0.07), p(r, x + 0.09, y + 0.07)), 1.0, c);
+            }
+        }
         "stop" => {
             painter.rect_filled(Rect::from_min_max(p(r, 0.26, 0.26), p(r, 0.74, 0.74)), 1.0, c);
         }

@@ -16,6 +16,7 @@ fn harness() -> Harness<'static, SoundApp> {
     engine.execute("mix.new_bus", &json!({"name": "Verb"})).unwrap();
     engine.execute("mix.send", &json!({"track": vox.0, "slot": 0, "bus": "Verb", "level_db": -10.0})).unwrap();
     let mut app = SoundApp::new(engine, None, Services::default());
+    app.ui.key_scheme = soundcraft_ui_egui::preferences::KeyScheme::Classic;
     app.ui.window = MainWindow::Mix;
     let mut h = Harness::builder()
         .with_context_setup(soundcraft_ui_egui::framework::install_headless)

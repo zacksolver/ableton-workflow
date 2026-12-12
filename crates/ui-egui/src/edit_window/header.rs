@@ -26,9 +26,13 @@ pub(super) fn track_header(app: &mut SoundApp, ui: &mut Ui, track: &Track, head:
     // The controls that start just right of the strip move with it, keeping their right edges, so
     // none of them covers the shifted strip or its automation-lane toggle.
     let inset = strip.min.x - head.min.x;
-    view_selector(app, ui, track, head, inset);
-    voice_row(app, ui, track, head, inset);
-    field_row(app, ui, track, head, head_bg, inset);
+    // The loop-based workflow keeps headers to the name and the track keys; view, voice, automation mode and
+    // timebase stay in the track's menu, the automation-lane key and the classic layout.
+    if !crate::mix_window::live_mixer(app) {
+        view_selector(app, ui, track, head, inset);
+        voice_row(app, ui, track, head, inset);
+        field_row(app, ui, track, head, head_bg, inset);
+    }
     let md = app.meters.get(&id).copied().unwrap_or_default();
     let channels = meter_channels(app.engine.session(), track);
     // Every track's meter starts where a stereo meter would; wider ones run on into the space the

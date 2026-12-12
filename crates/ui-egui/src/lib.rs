@@ -27,6 +27,7 @@ pub mod docking;
 pub mod edit_window;
 pub mod fonts;
 pub mod framework;
+pub mod hardware;
 pub mod icons;
 pub mod import;
 mod input_track;
@@ -38,6 +39,7 @@ pub mod os_window;
 pub mod palette;
 pub mod panels;
 pub mod preferences;
+pub mod rack_bar;
 pub mod shortcuts;
 pub mod theme;
 pub mod toolbar;
@@ -111,6 +113,9 @@ pub struct UiState {
     pub docking_version: u32,
     pub window: MainWindow,
     pub show_tracks_list: bool,
+    /// Tracks and Groups beside the mixer in Mix: off by default, so Mix shows the mixer alone.
+    #[serde(default)]
+    pub show_mix_tracks_list: bool,
     pub show_clip_list: bool,
     pub show_transport: bool,
     pub show_memory_locations: bool,
@@ -205,6 +210,7 @@ impl Default for UiState {
             docking_version: docking::LAYOUT_VERSION,
             window: MainWindow::Edit,
             show_tracks_list: true,
+            show_mix_tracks_list: false,
             show_clip_list: true,
             show_transport: false,
             show_memory_locations: false,

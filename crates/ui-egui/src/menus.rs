@@ -279,90 +279,166 @@ pub fn tree() -> Vec<MenuNode> {
     roots
 }
 
+/// The Tracks and Groups visibility of the window in front: Edit and Mix each keep their own.
+fn tracks_list_flag(app: &mut SoundApp) -> &mut bool {
+    if app.ui.window == MainWindow::Mix && !app.ui.mix_separate { &mut app.ui.show_mix_tracks_list } else { &mut app.ui.show_tracks_list }
+}
+
+/// The two-way switch at the top left between the arrangement (Edit) and the mixer (Mix). Tab does
+/// the same in the loop-based keys.
+fn view_switch(app: &mut SoundApp, ui: &mut egui::Ui) {
+    let t = crate::theme::Tokens::current();
+    let mix_on = app.ui.window == MainWindow::Mix && !app.ui.mix_separate;
+    let hw = crate::theme::hardware();
+    ui.spacing_mut().item_spacing.x = 0.0;
+    if let Some(hw) = &hw {
+        crate::rack_bar::key_well(ui, 2, hw);
+    }
+    for (id, icon, label, on) in [("window.edit", "view_arrange", "Arrangement", !mix_on), ("window.mix", "view_mixer", "Mixer", mix_on)] {
+        let tip = crate::localization::text(label);
+        let resp = match &hw {
+            Some(hw) => crate::rack_bar::view_key(ui, icon, on, tip, hw),
+            None => crate::widgets::segment(ui, egui::vec2(26.0, 18.0), icon, on, tip, id == "window.edit"),
+        };
+        if resp.clicked() && !on {
+            let _ = app.run(id, json!({}));
+        }
+    }
+    ui.spacing_mut().item_spacing.x = 8.0;
+    match &hw {
+        Some(hw) => crate::rack_bar::divider(ui, hw),
+        None => {
+            let (r, _) = ui.allocate_exact_size(egui::vec2(1.0, 16.0), egui::Sense::hover());
+            ui.painter().vline(r.center().x, r.y_range(), egui::Stroke::new(1.0, t.border_light));
+        }
+    }
+}
+
+/// A top-level menu: engraved on the rack rail when the palette paints hardware, plain otherwise.
+fn root_menu<R>(ui: &mut egui::Ui, label: &str, nameplate: bool, content: impl FnOnce(&mut egui::Ui) -> R) {
+    match crate::theme::hardware() {
+        Some(hw) if nameplate => {
+            crate::rack_bar::nameplate(ui, label, &hw, content);
+        }
+        Some(hw) => {
+            crate::rack_bar::menu_button(ui, label, &hw, content);
+        }
+        None => {
+            ui.menu_button(label, content);
+        }
+    }
+}
+
 pub fn menu_bar(app: &mut SoundApp, ui: &mut egui::Ui) {
     let t = crate::theme::Tokens::current();
     let menu_entries_enabled = !app.ui.show_preferences;
     let preferences_enabled = preferences_menu_enabled(app);
-    egui::Panel::top("menu_bar").exact_size(24.0).frame(egui::Frame::NONE.fill(t.menu_bar).inner_margin(egui::Margin::symmetric(8, 2))).show(
-        ui,
-        |ui| {
-            egui::MenuBar::new().ui(ui, |ui| {
-                ui.menu_button(crate::localization::text("SoundCraft"), |ui| {
-                    ui.add_enabled_ui(menu_entries_enabled, |ui| {
-                        if ui.button(crate::localization::text("About SoundCraft")).clicked() {
-                            app.ui.show_about = true;
-                        }
-                        if ui.add_enabled(preferences_enabled, egui::Button::new(crate::localization::text("Preferences..."))).clicked() {
-                            let _ = app.run("setup.preferences", json!({"value": true}));
-                        }
-                        // Nightly has no in-app updater: ArtCraft Launcher installs and updates it.
-                        if app.update_services_allowed() && ui.button(crate::localization::text("Check for Updates…")).clicked() {
-                            let _ = app.run("app.checkForUpdates", json!({}));
-                        }
-                        if ui.button(crate::localization::text("Session Info")).clicked() {
-                            app.ui.show_session_info = true;
-                        }
-                        if ui.button(crate::localization::text("Session Audio Health")).clicked() {
-                            let _ = app.run("window.audio_health", json!({"value": true}));
-                        }
-                        ui.separator();
-                        if ui.button(crate::localization::text("Quit")).clicked() {
-                            let _ = crate::dialogs::run_or_ask(app, "app.quit", json!({}));
-                        }
-                    });
-                });
-                let extra = ui_aliases();
-                for root in tree() {
-                    ui.menu_button(crate::localization::text(&root.label), |ui| {
-                        scrolling(ui, |ui| {
-                            ui.add_enabled_ui(menu_entries_enabled, |ui| {
-                                for c in &root.children {
-                                    menu_node(app, ui, c, &extra);
-                                    if c.path == "File > Open" {
-                                        crate::recent::menu(app, ui);
-                                    }
-                                    if c.path == "Track > New..." {
-                                        instrument_menu(app, ui);
-                                    }
-                                }
-                                if root.path == "AudioSuite" {
-                                    ui.separator();
-                                    ui.label(
-                                        egui::RichText::new(crate::localization::text("Processes selected clips offline")).small().color(t.text_dim),
-                                    );
-                                }
-                                if root.path == "Window" {
-                                    ui.separator();
-                                    let mut separate = app.ui.mix_separate;
-                                    if ui
-                                        .checkbox(&mut separate, crate::localization::text("Mix in Separate Window"))
-                                        .on_hover_text(crate::localization::text("Show Edit and Mix at once, e.g. one per monitor"))
-                                        .changed()
-                                    {
-                                        let _ = run_ui_command(app, "window.mix_separate", &json!({"value": separate}));
-                                        ui.close();
-                                    }
-                                }
-                            })
-                        });
-                    });
-                }
-                let title = format!(
-                    "{}{}  —  {}",
-                    app.engine.session().name,
-                    if app.engine.is_dirty() { " *" } else { "" },
-                    if app.ui.window == MainWindow::Edit || app.ui.mix_separate {
-                        crate::localization::text("Edit")
-                    } else {
-                        crate::localization::text("Mix")
+    let hw = crate::theme::hardware();
+    let (height, frame) = match &hw {
+        Some(_) => {
+            let ear = crate::rack_bar::EAR as i8 + 6;
+            (crate::rack_bar::HEIGHT, egui::Frame::NONE.inner_margin(egui::Margin { left: ear, right: ear, top: 3, bottom: 4 }))
+        }
+        None => (24.0, egui::Frame::NONE.fill(t.menu_bar).inner_margin(egui::Margin::symmetric(8, 2))),
+    };
+    egui::Panel::top("menu_bar").exact_size(height).frame(frame).show(ui, |ui| {
+        if let Some(hw) = &hw {
+            // The rail spans the whole panel, margins included: the inner rect starts below them.
+            let screen = ui.ctx().content_rect();
+            let top = ui.max_rect().min.y - 3.0;
+            let rail = egui::Rect::from_x_y_ranges(screen.x_range(), top..=top + crate::rack_bar::HEIGHT);
+            crate::rack_bar::backdrop(&ui.painter().with_clip_rect(rail), rail, hw);
+        }
+        egui::MenuBar::new().ui(ui, |ui| {
+            view_switch(app, ui);
+            root_menu(ui, crate::localization::text("SoundCraft"), true, |ui| {
+                ui.add_enabled_ui(menu_entries_enabled, |ui| {
+                    if ui.button(crate::localization::text("About SoundCraft")).clicked() {
+                        app.ui.show_about = true;
                     }
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new(title).color(t.text_dim));
+                    if ui.add_enabled(preferences_enabled, egui::Button::new(crate::localization::text("Preferences..."))).clicked() {
+                        let _ = app.run("setup.preferences", json!({"value": true}));
+                    }
+                    // Nightly has no in-app updater: ArtCraft Launcher installs and updates it.
+                    if app.update_services_allowed() && ui.button(crate::localization::text("Check for Updates…")).clicked() {
+                        let _ = app.run("app.checkForUpdates", json!({}));
+                    }
+                    if ui.button(crate::localization::text("Session Info")).clicked() {
+                        app.ui.show_session_info = true;
+                    }
+                    if ui.button(crate::localization::text("Session Audio Health")).clicked() {
+                        let _ = app.run("window.audio_health", json!({"value": true}));
+                    }
+                    ui.separator();
+                    if ui.button(crate::localization::text("Quit")).clicked() {
+                        let _ = crate::dialogs::run_or_ask(app, "app.quit", json!({}));
+                    }
                 });
             });
-        },
-    );
+            let extra = ui_aliases();
+            if let Some(hw) = &hw {
+                crate::rack_bar::divider(ui, hw);
+                ui.spacing_mut().item_spacing.x = 1.0;
+            }
+            for root in tree() {
+                root_menu(ui, crate::localization::text(&root.label), false, |ui| {
+                    scrolling(ui, |ui| {
+                        ui.add_enabled_ui(menu_entries_enabled, |ui| {
+                            for c in &root.children {
+                                menu_node(app, ui, c, &extra);
+                                if c.path == "File > Open" {
+                                    crate::recent::menu(app, ui);
+                                }
+                                if c.path == "Track > New..." {
+                                    instrument_menu(app, ui);
+                                }
+                            }
+                            if root.path == "AudioSuite" {
+                                ui.separator();
+                                ui.label(
+                                    egui::RichText::new(crate::localization::text("Processes selected clips offline")).small().color(t.text_dim),
+                                );
+                            }
+                            if root.path == "Window" {
+                                ui.separator();
+                                let mut separate = app.ui.mix_separate;
+                                if ui
+                                    .checkbox(&mut separate, crate::localization::text("Mix in Separate Window"))
+                                    .on_hover_text(crate::localization::text("Show Edit and Mix at once, e.g. one per monitor"))
+                                    .changed()
+                                {
+                                    let _ = run_ui_command(app, "window.mix_separate", &json!({"value": separate}));
+                                    ui.close();
+                                }
+                            }
+                        })
+                    });
+                });
+            }
+            if let Some(hw) = &hw {
+                let mode = if app.ui.window == MainWindow::Edit || app.ui.mix_separate { "Edit" } else { "Mix" };
+                let (name, dirty) = (app.engine.session().name.clone(), app.engine.is_dirty());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    crate::rack_bar::display(ui, &name, dirty, crate::localization::text(mode), hw);
+                });
+                return;
+            }
+            let title = format!(
+                "{}{}  —  {}",
+                app.engine.session().name,
+                if app.engine.is_dirty() { " *" } else { "" },
+                if app.ui.window == MainWindow::Edit || app.ui.mix_separate {
+                    crate::localization::text("Edit")
+                } else {
+                    crate::localization::text("Mix")
+                }
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // Shortened, not overlapping the menus, when the window is narrow.
+                ui.add(egui::Label::new(egui::RichText::new(title).color(t.text_dim)).truncate());
+            });
+        });
+    });
 }
 
 /// A menu taller than the window scrolls instead of running off its bottom edge (#1482).
@@ -469,7 +545,13 @@ fn checked_state(app: &SoundApp, path: &str, id: Option<&str>) -> bool {
         Some("view.main_counter") => path.rsplit(" > ").next().map(ruler_id).is_some_and(|r| e.main_counter.id() == r),
         Some("window.mix") => app.ui.window == MainWindow::Mix,
         Some("window.edit") => app.ui.window == MainWindow::Edit,
-        Some("window.track_list") => app.ui.show_tracks_list,
+        Some("window.track_list") => {
+            if app.ui.window == MainWindow::Mix && !app.ui.mix_separate {
+                app.ui.show_mix_tracks_list
+            } else {
+                app.ui.show_tracks_list
+            }
+        }
         Some("window.clip_list_view") | Some("window.clip_list") => app.ui.show_clip_list,
         Some("window.narrow_mix") => app.ui.narrow_mix,
         Some("window.renderer") => app.extra.show_renderer,
@@ -736,7 +818,7 @@ pub fn run_ui_command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<
         "window.memory_locations" => toggle(&mut app.ui.show_memory_locations),
         "window.undo_history" => toggle(&mut app.ui.show_undo_history),
         "window.clip_list" | "window.clip_list_view" => toggle(&mut app.ui.show_clip_list),
-        "window.track_list" => toggle(&mut app.ui.show_tracks_list),
+        "window.track_list" => toggle(tracks_list_flag(app)),
         "window.narrow_mix" => toggle(&mut app.ui.narrow_mix),
         "window.session_info" => toggle(&mut app.ui.show_session_info),
         "window.audio_health" => {

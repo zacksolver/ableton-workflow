@@ -46,7 +46,7 @@ impl Panel {
 
 /// Width of the Tracks and Groups column in the start dock.
 pub const TRACKS_WIDTH: f32 = 168.0;
-/// Width of the Clips column in the end dock.
+/// Width of the start dock's column when it holds the Clips browser.
 pub const CLIPS_WIDTH: f32 = 230.0;
 /// Height of the MIDI editor's body under the session view.
 pub const MIDI_HEIGHT: f32 = 320.0;
@@ -71,11 +71,6 @@ pub fn area_id(window: crate::MainWindow) -> egui::Id {
     egui::Id::unique(("soundcraft-docking", window == crate::MainWindow::Edit))
 }
 
-/// A dock on `side` with one column holding `panel`.
-fn dock(side: DockEdge, panel: Panel, width: f32) -> Node<Panel> {
-    Node::dock(side, vec![Column::new(vec![Group::new(vec![panel], 0)]).with_width(width)])
-}
-
 const MEMORY_RECT: Rect = Rect::from_min_max(pos2(160.0, 120.0), pos2(640.0, 400.0));
 const HISTORY_RECT: Rect = Rect::from_min_max(pos2(680.0, 120.0), pos2(940.0, 420.0));
 
@@ -98,34 +93,31 @@ fn default_float(panel: Panel) -> Option<Rect> {
 fn default_dock(panel: Panel) -> Option<(DockEdge, f32)> {
     match panel {
         Panel::Tracks => Some((DockEdge::Start, TRACKS_WIDTH)),
-        Panel::Clips => Some((DockEdge::End, CLIPS_WIDTH)),
+        Panel::Clips => Some((DockEdge::Start, CLIPS_WIDTH)),
         _ => None,
     }
 }
 
-/// The Edit window's built-in arrangement: Tracks and Groups in a full-height start dock,
-/// Clips in a full-height end dock, and the MIDI editor under the session view between them.
+/// The Edit window's built-in arrangement: one full-height start dock with the Clips browser over
+/// Tracks and Groups, and the MIDI editor under the session view beside it.
 pub fn edit_default() -> Workspace {
     let session = Node::split(Axis::Y, SplitSize::FixedSecond(MIDI_HEIGHT + MIDI_TAB_HEIGHT), tabs(Panel::Canvas), tabs(Panel::Midi));
-    let root = Node::split(
-        Axis::X,
-        SplitSize::FixedFirst(TRACKS_WIDTH),
-        dock(DockEdge::Start, Panel::Tracks, TRACKS_WIDTH),
-        Node::split(Axis::X, SplitSize::FixedSecond(CLIPS_WIDTH), session, dock(DockEdge::End, Panel::Clips, CLIPS_WIDTH)),
-    );
+    let column = Column::new(vec![Group::new(vec![Panel::Clips], 0), Group::new(vec![Panel::Tracks], 0)]).with_width(CLIPS_WIDTH);
+    let root = Node::split(Axis::X, SplitSize::FixedFirst(CLIPS_WIDTH), Node::dock(DockEdge::Start, vec![column]), session);
     Workspace::new(Layout::new(Some(root), default_floating()))
 }
 
-/// The Mix window's built-in arrangement: Tracks and Groups in a start dock beside the mixer.
-/// The timeline-only Clips and MIDI panels stay in Edit.
+/// The Mix window's built-in arrangement: the mixer alone, using the whole window. Tracks and Groups
+/// opens beside it on request (View); the timeline-only Clips and MIDI panels stay in Edit.
 pub fn mix_default() -> Workspace {
-    let root = Node::split(Axis::X, SplitSize::FixedFirst(TRACKS_WIDTH), dock(DockEdge::Start, Panel::Tracks, TRACKS_WIDTH), tabs(Panel::Canvas));
-    Workspace::new(Layout::new(Some(root), default_floating()))
+    Workspace::new(Layout::new(Some(tabs(Panel::Canvas)), default_floating()))
 }
 
-/// The version of the saved panel layouts, kept in [`crate::UiState::docking_version`]. Version 1
-/// has Tracks and Groups and Clips in dock columns; settings without a version have split frames.
-pub const LAYOUT_VERSION: u32 = 1;
+/// The version of the saved panel layouts, kept in [`crate::UiState::docking_version`]. Version 3
+/// shows the mixer alone in Mix. Version 2
+/// has Clips over Tracks and Groups in the start dock; version 1 had Clips in an end dock; settings
+/// without a version have split frames.
+pub const LAYOUT_VERSION: u32 = 3;
 
 /// Drop the panel layouts (with their hidden panels) from saved [`crate::UiState`] settings older
 /// than [`LAYOUT_VERSION`], before they are read, so they load as the default layouts. Every other
@@ -444,7 +436,7 @@ fn run(workspace: &mut Workspace, command: &DockCommand) -> Result<(), String> {
 }
 
 fn sync(workspace: &mut Workspace, app: &crate::SoundApp, edit: bool) -> Result<(), String> {
-    set_visible(workspace, Panel::Tracks, app.ui.show_tracks_list)?;
+    set_visible(workspace, Panel::Tracks, if edit { app.ui.show_tracks_list } else { app.ui.show_mix_tracks_list })?;
     set_visible(workspace, Panel::Memory, app.ui.show_memory_locations)?;
     set_visible(workspace, Panel::History, app.ui.show_undo_history)?;
     if edit {
@@ -456,7 +448,7 @@ fn sync(workspace: &mut Workspace, app: &crate::SoundApp, edit: bool) -> Result<
 
 fn publish_visibility(app: &mut crate::SoundApp, workspace: &Workspace, edit: bool) {
     let layout = workspace.layout();
-    app.ui.show_tracks_list = layout.contains(&Panel::Tracks);
+    *if edit { &mut app.ui.show_tracks_list } else { &mut app.ui.show_mix_tracks_list } = layout.contains(&Panel::Tracks);
     app.ui.show_memory_locations = layout.contains(&Panel::Memory);
     app.ui.show_undo_history = layout.contains(&Panel::History);
     if edit {

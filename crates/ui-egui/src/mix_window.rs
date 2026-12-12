@@ -91,6 +91,20 @@ fn band_folders(s: &Session, id: TrackId) -> Vec<TrackId> {
 /// Draw the horizontal Mix window strips for visible non-video tracks, with folder bands over them, scroll one
 /// requested strip into view and open New Tracks when the space past the last strip is double-clicked.
 pub(crate) fn content(app: &mut SoundApp, ui: &mut Ui) {
+    let Some(hw) = crate::theme::hardware() else { return strips(app, ui) };
+    // The hardware look frames the strips between walnut cheeks, as a console's sides.
+    let full = ui.available_rect_before_wrap();
+    let cheek = 14.0;
+    crate::hardware::walnut(ui.painter(), Rect::from_min_size(full.min, vec2(cheek, full.height())), &hw, 3);
+    crate::hardware::walnut(ui.painter(), Rect::from_min_max(pos2(full.max.x - cheek, full.min.y), full.max), &hw, 11);
+    let inner = full.shrink2(vec2(cheek, 0.0));
+    ui.painter().rect_filled(inner, 0.0, Tokens::current().window_bg);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| strips(app, ui));
+    ui.allocate_rect(full, Sense::hover());
+}
+
+/// The strips, side by side, scrolling when the window is too small for them.
+fn strips(app: &mut SoundApp, ui: &mut Ui) {
     let s = app.engine.session();
     let ids: Vec<TrackId> = s.tracks.iter().filter(|x| in_mix(s, x)).map(|x| x.id).collect();
     let bands: Vec<Vec<TrackId>> = ids.iter().map(|id| band_folders(s, *id)).collect();
@@ -105,20 +119,88 @@ pub(crate) fn content(app: &mut SoundApp, ui: &mut Ui) {
     let body_id = ui.scope_id().with("mix_strip_body");
     let body = ui.ctx().data(|d| d.get_temp::<f32>(body_id)).unwrap_or(MIN_STRIP_H).max(MIN_STRIP_H);
     let tall = ui.available_height() < body + rows as f32 * BAND_H;
-    egui::ScrollArea::new([true, tall]).auto_shrink([false, false]).show(ui, |ui| {
+    let run = StripRun { rows, tall, body, scroll_to };
+    // The loop-based workflow keeps the return tracks and the master in their own section on the right,
+    // with a key to add another return; every other track scrolls on the left.
+    let returns: Vec<TrackId> = if live_mixer(app) {
+        ids.iter().copied().filter(|id| s.track(*id).is_some_and(|t| matches!(t.kind, TrackKind::Aux | TrackKind::Master))).collect()
+    } else {
+        Vec::new()
+    };
+    let (main, main_bands): (Vec<TrackId>, Vec<Vec<TrackId>>) =
+        ids.iter().zip(&bands).filter(|(id, _)| !returns.contains(id)).map(|(id, b)| (*id, b.clone())).unzip();
+    let full = ui.available_rect_before_wrap();
+    let side_w = if live_mixer(app) { returns.len() as f32 * (strip_width(app.ui.narrow_mix) + 1.0) + ADD_RETURN_W + 6.0 } else { 0.0 };
+    let side_w = side_w.min(full.width() * 0.6);
+    let main_rect = Rect::from_min_max(full.min, pos2(full.max.x - side_w, full.max.y));
+    let mut needed = ui.scope_builder(egui::UiBuilder::new().max_rect(main_rect), |ui| strip_run(app, ui, &main, &main_bands, &run, "main")).inner;
+    if side_w > 0.0 {
+        let side = Rect::from_min_max(pos2(main_rect.max.x, full.min.y), full.max);
+        let p = ui.painter();
+        p.rect_filled(side, 0.0, Tokens::current().window_bg);
+        p.vline(side.min.x + 2.5, side.y_range(), Stroke::new(2.0, Tokens::current().border));
+        let add = Rect::from_min_size(pos2(side.min.x + 6.0, side.min.y + rows as f32 * BAND_H), vec2(ADD_RETURN_W, side.height().min(120.0)));
+        add_return_key(app, ui, add);
+        let strips_rect = Rect::from_min_max(pos2(add.max.x, side.min.y), side.max);
+        let empty: Vec<Vec<TrackId>> = returns.iter().map(|_| Vec::new()).collect();
+        let side_needed =
+            ui.scope_builder(egui::UiBuilder::new().max_rect(strips_rect), |ui| strip_run(app, ui, &returns, &empty, &run, "returns")).inner;
+        needed = needed.max(side_needed);
+    }
+    ui.allocate_rect(full, Sense::hover());
+    if (needed - body).abs() > 0.5 {
+        ui.ctx().data_mut(|d| d.insert_temp(body_id, needed));
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Width of the key beside the return tracks that adds one.
+const ADD_RETURN_W: f32 = 18.0;
+
+/// Whether the Mix is laid out for the loop-based workflow: track names on top, a send knob per return track, one
+/// pan knob, returns on the right. The classic layout keeps insert and send slots, automation and groups.
+pub(crate) fn live_mixer(app: &SoundApp) -> bool {
+    app.ui.key_scheme == crate::preferences::KeyScheme::Live
+}
+
+/// The geometry the strip runs share in one frame.
+struct StripRun {
+    rows: usize,
+    tall: bool,
+    body: f32,
+    scroll_to: Option<TrackId>,
+}
+
+/// A tall key that adds a return track (with a silent send to it on every audio and instrument track).
+fn add_return_key(app: &mut SoundApp, ui: &mut Ui, r: Rect) {
+    let t = Tokens::current();
+    let label = crate::localization::text("New Return Track");
+    let resp = ui.interact(r, ui.scope_id().with("add_return"), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    crate::widgets::key(ui.painter(), r, &resp, crate::widgets::key_fill(&resp));
+    ui.painter().text(pos2(r.center().x, r.min.y + 12.0), Align2::CENTER_CENTER, "+", bold(14.0), t.text);
+    let galley = ui.painter().layout_no_wrap(crate::localization::text("Returns").to_owned(), bold(9.5), t.text_dim);
+    let pos = pos2(r.center().x - galley.size().y * 0.5, r.min.y + 26.0 + galley.size().x);
+    ui.painter().add(egui::epaint::TextShape::new(pos, galley, t.text_dim).with_angle(-std::f32::consts::FRAC_PI_2));
+    if resp.on_hover_text(label).clicked() {
+        let _ = app.run("track.new_return", json!({}));
+    }
+}
+
+/// One scrolling run of strips side by side, with the folder bands over them. Returns the body height the strips need.
+fn strip_run(app: &mut SoundApp, ui: &mut Ui, ids: &[TrackId], bands: &[Vec<TrackId>], run: &StripRun, salt: &str) -> f32 {
+    let StripRun { rows, tall, body, scroll_to } = *run;
+    let mut needed = MIN_STRIP_H;
+    egui::ScrollArea::new([true, tall]).id_salt(salt).auto_shrink([false, false]).show(ui, |ui| {
         let fill = if tall { 0.0 } else { ui.available_height() };
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 1.0;
             let drawn: Vec<(Rect, f32)> =
                 ids.iter().map(|id| strip(app, ui, *id, scroll_to == Some(*id), rows as f32 * BAND_H, fill, body)).collect();
             let columns: Vec<Rect> = drawn.iter().map(|d| d.0).collect();
-            let needed = drawn.iter().map(|d| d.1).fold(MIN_STRIP_H, f32::max);
-            if (needed - body).abs() > 0.5 {
-                ui.ctx().data_mut(|d| d.insert_temp(body_id, needed));
-                ui.ctx().request_repaint();
-            }
+            needed = drawn.iter().map(|d| d.1).fold(MIN_STRIP_H, f32::max);
             for level in 0..rows {
-                for run in band_runs(&ids, &bands, &columns, level) {
+                for run in band_runs(ids, bands, &columns, level) {
                     folder_band(app, ui, &run, level);
                 }
             }
@@ -128,6 +210,7 @@ pub(crate) fn content(app: &mut SoundApp, ui: &mut Ui) {
             }
         });
     });
+    needed
 }
 
 /// One folder's band at one row: from the first strip it covers to the last.
@@ -287,6 +370,11 @@ fn section_label(ui: &Ui, r: Rect, text: &str, narrow: bool) {
     if galley.size().x > r.width() - 8.0 {
         galley = p.layout_no_wrap(short.to_owned(), bold(10.0), color);
     }
+    if let Some(hw) = crate::theme::hardware() {
+        let label = galley.text().to_owned();
+        crate::hardware::engraved(p, pos2(r.center().x, r.min.y + 7.0), Align2::CENTER_CENTER, &label, bold(9.5), color, &hw);
+        return;
+    }
     p.galley(Align2::CENTER_CENTER.anchor_size(pos2(r.center().x, r.min.y + 7.0), galley.size()).min, galley, color);
 }
 
@@ -294,6 +382,8 @@ fn section_label(ui: &Ui, r: Rect, text: &str, narrow: bool) {
 /// meters, with its interactions.
 /// The height of the strip's footer: volume readout and name plate.
 const STRIP_FOOT_H: f32 = 64.0;
+/// The loop-based layout's footer: the volume readout only, the name being on top.
+const LIVE_FOOT_H: f32 = 26.0;
 /// The least height of a strip's fader.
 const MIN_FADER_H: f32 = 120.0;
 /// The height of the comments box at the foot of a strip, under the name plate.
@@ -311,6 +401,8 @@ struct StripCtx<'a> {
     selected: bool,
     views: Vec<String>,
     all: bool,
+    /// The loop-based layout ([`live_mixer`]).
+    live: bool,
 }
 
 impl StripCtx<'_> {
@@ -321,12 +413,12 @@ impl StripCtx<'_> {
 
     /// How much the comments box adds to the strip's footer: the box and the gap above it, when the Mix shows it.
     fn comments_h(&self) -> f32 {
-        if self.shows("comments") { COMMENTS_H + 4.0 } else { 0.0 }
+        if !self.live && self.shows("comments") { COMMENTS_H + 4.0 } else { 0.0 }
     }
 
     /// The height of the strip's footer under the fader: volume readout, name plate and, when shown, comments.
     fn foot_h(&self) -> f32 {
-        STRIP_FOOT_H + self.comments_h()
+        if self.live { LIVE_FOOT_H } else { STRIP_FOOT_H + self.comments_h() }
     }
 }
 
@@ -350,31 +442,75 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, scroll_here: bool, band_h
     }
     let selected = app.engine.session().edit.selected_tracks.contains(&id);
     let bg = if selected { t.strip_selected } else { t.strip_bg };
-    vgradient(ui.painter(), column, shade(bg, 0.06), bg);
-    ui.painter().vline(r.min.x + 0.5, column.y_range(), Stroke::new(1.0, t.edge_light));
-    let mut y = r.min.y + 4.0;
+    if let Some(hw) = crate::theme::hardware() {
+        faceplate_strip(ui.painter(), column, selected, id.0 as u32, &hw);
+    } else {
+        vgradient(ui.painter(), column, shade(bg, 0.06), bg);
+        ui.painter().vline(r.min.x + 0.5, column.y_range(), Stroke::new(1.0, t.edge_light));
+    }
+    let mut y = r.min.y + if crate::theme::hardware().is_some() { 11.0 } else { 4.0 };
     let inner_w = w - 8.0;
     let x0 = r.min.x + 4.0;
     let views = app.ui.mix_views.clone();
     let all = views.iter().any(|x| x == "all");
-    let cx = StripCtx { track, id, r, w, x0, inner_w, narrow, selected, views, all };
-    // Preamp, instrument and object rows keep their height on every strip so sections line up;
-    // their controls only appear on tracks with an input.
-    y = preamp_section(app, ui, &cx, y);
-    y = instrument_section(app, ui, &cx, y);
-    y = object_section(app, ui, &cx, y);
-    y = slot_sections(app, ui, &cx, y);
-    y = eq_section(ui, &cx, y);
-    y = io_section(app, ui, &cx, y);
-    y = group_selector(app, ui, &cx, y);
+    let live = live_mixer(app);
+    let cx = StripCtx { track, id, r, w, x0, inner_w, narrow, selected, views, all, live };
+    if live {
+        y = title_bar(app, ui, &cx, y);
+        y = io_section(app, ui, &cx, y);
+        y = return_sends(app, ui, &cx, y);
+    } else {
+        // Preamp, instrument and object rows keep their height on every strip so sections line up;
+        // their controls only appear on tracks with an input.
+        y = preamp_section(app, ui, &cx, y);
+        y = instrument_section(app, ui, &cx, y);
+        y = object_section(app, ui, &cx, y);
+        y = slot_sections(app, ui, &cx, y);
+        y = eq_section(ui, &cx, y);
+        y = io_section(app, ui, &cx, y);
+        y = group_selector(app, ui, &cx, y);
+    }
     y = pan_section(app, ui, &cx, y);
     y = toggle_rows(app, ui, &cx, y);
+    y = vu_section(app, ui, &cx, y);
     let needed = y - r.min.y + MIN_FADER_H + cx.foot_h();
     fader_and_meter(app, ui, &cx, y);
     name_and_readout(app, ui, &cx);
     // Drawn last so keyboard focus reaches it after the fader and the volume readout, as it sits under them.
-    comments_section(app, ui, &cx);
+    if !live {
+        comments_section(app, ui, &cx);
+    }
     (column, needed)
+}
+
+/// A strip's faceplate in the hardware look: enamel with grain, a lit left edge, a shadowed right
+/// one, and a screw at each end. A selected strip's plate is lit a little brighter.
+fn faceplate_strip(p: &egui::Painter, column: Rect, selected: bool, seed: u32, hw: &crate::theme::Hardware) {
+    let mut plate = *hw;
+    if selected {
+        plate.faceplate = plate.faceplate.map(|c| shade(c, 0.12));
+    }
+    crate::hardware::faceplate(p, column, &plate, seed);
+    p.vline(column.min.x + 0.5, column.y_range(), Stroke::new(1.0, Color32::from_white_alpha(20)));
+    p.vline(column.max.x - 1.5, column.y_range(), Stroke::new(1.0, Color32::from_black_alpha(90)));
+    let turn = |k: u32| crate::hardware::screw_turn(seed.wrapping_mul(13).wrapping_add(k));
+    crate::hardware::screw(p, pos2(column.center().x - 18.0, column.min.y + 5.0), 2.4, turn(1), hw);
+    crate::hardware::screw(p, pos2(column.center().x + 18.0, column.min.y + 5.0), 2.4, turn(2), hw);
+}
+
+/// The strip's needle meter, in the hardware look only: the louder channel's level with meter
+/// ballistics, reading 0 VU at -18 dBFS.
+fn vu_section(app: &SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32) -> f32 {
+    let Some(hw) = crate::theme::hardware() else { return y };
+    let StripCtx { id, x0, inner_w, narrow, .. } = *cx;
+    let h = if narrow { 34.0 } else { 50.0 };
+    let r = Rect::from_min_size(pos2(x0 + 1.0, y), vec2(inner_w - 2.0, h));
+    let md = app.meters.get(&id).copied().unwrap_or_default();
+    let peak = md.level.iter().copied().fold(0.0f32, f32::max);
+    let vu = if peak <= 1e-6 { -80.0 } else { 20.0 * peak.log10() + 18.0 };
+    let pos = crate::hardware::ballistic(ui.ctx(), ui.scope_id().with(("vu", id.0)), crate::hardware::vu_pos(vu));
+    crate::hardware::vu(ui.painter(), r, pos, "VU", &hw);
+    y + h + 6.0
 }
 
 /// Input gain stage ahead of the inserts (the track's trim).
@@ -559,7 +695,7 @@ fn io_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) ->
     let t = Tokens::current();
     if cx.shows("io") {
         let has_input = has_input_selector(track.kind);
-        let sec = Rect::from_min_size(pos2(x0, y), vec2(inner_w, 16.0 + 2.0 * 18.0 + 30.0));
+        let sec = Rect::from_min_size(pos2(x0, y), vec2(inner_w, 16.0 + 2.0 * 18.0 + if cx.live { 2.0 } else { 30.0 }));
         inset(ui.painter(), sec, t.strip_section);
         section_label(ui, sec, "I / O", narrow);
         let in_r = Rect::from_min_size(pos2(x0 + 2.0, sec.min.y + 15.0), vec2(inner_w - 4.0, 16.0));
@@ -596,6 +732,9 @@ fn io_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) ->
             },
         );
         route_popup(app, &resp, id, false);
+        if cx.live {
+            return sec.max.y + 4.0;
+        }
         // Automation mode.
         let am_r = Rect::from_min_size(pos2(x0 + 2.0, sec.min.y + 15.0 + 2.0 * 18.0), vec2(inner_w - 4.0, 16.0));
         ui.painter().text(pos2(am_r.center().x, am_r.min.y - 1.0), Align2::CENTER_BOTTOM, "", regular(9.0), t.text_dim);
@@ -634,6 +773,96 @@ fn io_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) ->
         y = sec.max.y + 4.0;
     }
     y
+}
+
+/// The track's name on a bar in its colour at the top of the strip: a click selects the track, a double click renames
+/// it, a right click opens its menu.
+fn title_bar(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32) -> f32 {
+    let StripCtx { track, id, x0, inner_w, selected, .. } = *cx;
+    let t = Tokens::current();
+    let nr = Rect::from_min_size(pos2(x0, y), vec2(inner_w, 20.0));
+    let fill = rgb(track.color);
+    let fill = if selected { shade(fill, 0.25) } else { fill };
+    ui.painter().rect_filled(nr.translate(vec2(0.0, 1.0)), 3.0, Color32::from_black_alpha(110));
+    crate::widgets::rounded_vgradient(ui.painter(), nr, 3.0, shade(fill, 0.12), shade(fill, -0.12));
+    if selected {
+        ui.painter().rect_stroke(nr, 3.0, Stroke::new(1.5, t.text), StrokeKind::Inside);
+    }
+    let ink = if fill.intensity() > 0.5 { t.text_dark } else { Color32::WHITE };
+    ui.painter().with_clip_rect(nr.shrink(2.0)).text(nr.center(), Align2::CENTER_CENTER, &track.name, bold(11.5), ink);
+    let nresp = ui.interact(nr, ui.scope_id().with(("strip_name", id.0)), Sense::click());
+    nresp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &track.name));
+    if nresp.clicked() {
+        crate::edit_window::click_track(app, id, ui.input(|i| i.modifiers), in_mix);
+    }
+    if nresp.double_clicked() {
+        app.dialogs.open_rename_track(id, &track.name);
+    }
+    nresp.context_menu(|ui| crate::edit_window::track_context_menu(app, ui, id));
+    nr.max.y + 6.0
+}
+
+/// The return tracks of the session, in order: every aux track in the Mix.
+fn return_tracks(app: &SoundApp) -> Vec<(TrackId, String, Route)> {
+    let s = app.engine.session();
+    s.tracks.iter().filter(|t| t.kind == TrackKind::Aux && in_mix(s, t)).map(|t| (t.id, t.name.clone(), t.mixer.input.clone())).collect()
+}
+
+/// How many send knobs fit side by side on a strip.
+const SENDS_PER_ROW: usize = 3;
+/// The height of one row of send knobs with their letters.
+const SEND_ROW_H: f32 = 38.0;
+
+/// One send knob per return track, labelled with the return's first letter. Tracks that can't send (returns, the
+/// master, MIDI) leave the rows empty so every strip's pan and fader line up.
+fn return_sends(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32) -> f32 {
+    let StripCtx { track, id, x0, inner_w, .. } = *cx;
+    let t = Tokens::current();
+    let returns = return_tracks(app);
+    if returns.is_empty() {
+        return y;
+    }
+    let rows = returns.len().div_ceil(SENDS_PER_ROW);
+    let sends = matches!(track.kind, TrackKind::Audio | TrackKind::Instrument);
+    if sends {
+        let cell = inner_w / SENDS_PER_ROW as f32;
+        let ks = (cell - 8.0).min(24.0);
+        for (i, (rid, name, input)) in returns.iter().enumerate() {
+            let cxp = x0 + cell * ((i % SENDS_PER_ROW) as f32 + 0.5);
+            let cy = y + (i / SENDS_PER_ROW) as f32 * SEND_ROW_H + ks * 0.5 + 3.0;
+            let slot = track.mixer.sends.iter().position(|s| s.as_ref().is_some_and(|s| s.target == *input));
+            let db = slot.and_then(|k| track.mixer.sends.get(k).cloned().flatten()).map_or(-144.0, |s| s.level_db);
+            let mut pos = soundcraft_model::fader_db_to_pos(db);
+            let before = pos;
+            let tip = crate::localized_format!("{} send to {}", track.name, name);
+            let kr = Rect::from_center_size(pos2(cxp, cy), vec2(ks, ks));
+            let mut c = ui.new_child(egui::UiBuilder::new().id_salt(("send-knob", id.0, rid.0)).max_rect(kr));
+            let resp = crate::widgets::level_knob(&mut c, ks, &mut pos, &tip);
+            let letter: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+            ui.painter().text(pos2(cxp, cy + ks * 0.5 + 6.0), Align2::CENTER_CENTER, &letter, bold(9.0), t.text_dim);
+            let _ = resp.on_hover_text(crate::localized_format!("{}: {}", tip, db_text(db)));
+            if (pos - before).abs() > f32::EPSILON {
+                let new_db = soundcraft_model::fader_pos_to_db(pos.clamp(0.0, 1.0)).clamp(-144.0, 6.0);
+                match slot {
+                    Some(k) => {
+                        let _ = app.engine.execute_merged(
+                            "mix.send_level",
+                            &json!({"track": id.0, "slot": k, "db": new_db}),
+                            &format!("send:{}:{k}", id.0),
+                        );
+                    }
+                    None => {
+                        if let Route::Bus(b) = input
+                            && let Some(bus) = app.engine.session().bus(*b).map(|b| b.name.clone())
+                        {
+                            let _ = app.run("mix.send", json!({"track": id.0, "bus": bus, "level_db": new_db}));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    y + rows as f32 * SEND_ROW_H + 2.0
 }
 
 /// The group selector.
@@ -690,17 +919,20 @@ fn pan_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -
         }
         y += size + rows * 11.0 + 6.0;
     } else if !track.mixer.pan.is_empty() && track.kind != TrackKind::Vca {
-        let n = track.mixer.pan.len().min(2);
+        // The loop-based layout pans a stereo track with one balance knob, centred at full width.
+        let balance = cx.live && track.mixer.pan.len() == 2;
+        let n = if balance { 1 } else { track.mixer.pan.len().min(2) };
         let ks = if n == 2 { (inner_w / 2.0 - 6.0).min(32.0) } else { 34.0 };
         for i in 0..n {
             let cx = if n == 2 { x0 + inner_w * (0.25 + 0.5 * i as f32) } else { x0 + inner_w * 0.5 };
             let kr = Rect::from_center_size(pos2(cx, y + 17.0), vec2(ks, ks));
             let mut c = ui.new_child(egui::UiBuilder::new().max_rect(kr));
-            let mut v = track.mixer.pan.get(i).copied().unwrap_or(0.0);
+            let mut v = if balance { soundcraft_engine::balance_of(&track.mixer.pan) } else { track.mixer.pan.get(i).copied().unwrap_or(0.0) };
             let before = v;
             let resp = pan_knob(&mut c, ks, &mut v, "Pan (drag; double-click centres)");
             if (v - before).abs() > f32::EPSILON {
-                let _ = app.engine.execute_merged("mix.pan", &json!({"track": id.0, "pan": v, "index": i}), &format!("pan:{}:{i}", id.0));
+                let params = if balance { json!({"track": id.0, "pan": v}) } else { json!({"track": id.0, "pan": v, "index": i}) };
+                let _ = app.engine.execute_merged("mix.pan", &params, &format!("pan:{}:{i}", id.0));
             }
             let _ = resp;
             let pr = Rect::from_center_size(pos2(cx, y + 42.0), vec2(ks + 8.0, 13.0));
@@ -718,7 +950,8 @@ fn pan_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -
                 },
             );
             if let Some(v) = entered {
-                let _ = app.engine.execute_merged("mix.pan", &json!({"track": id.0, "pan": v, "index": i}), &format!("pan:{}:{i}", id.0));
+                let params = if balance { json!({"track": id.0, "pan": v}) } else { json!({"track": id.0, "pan": v, "index": i}) };
+                let _ = app.engine.execute_merged("mix.pan", &params, &format!("pan:{}:{i}", id.0));
             }
         }
         y += 54.0;
@@ -760,8 +993,16 @@ fn toggle_rows(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -
         if solo.clicked() {
             crate::solo_mute::solo_click(app, id, row.input(|i| i.modifiers));
         }
-        let mute_label = crate::localized_format!("Mute for {}", track.name);
-        if text_toggle(&mut row, vec2(bw, 18.0), "M", track.mixer.mute, t.mute, &mute_label).clicked() {
+        let clicked = if cx.live {
+            // The track's on/off key, numbered like the track and lit while it plays: off mutes it.
+            let number = app.engine.session().track_index(id).map_or_else(String::new, |i| (i + 1).to_string());
+            let label = crate::localized_format!("Track on for {}", track.name);
+            text_toggle(&mut row, vec2(bw, 18.0), &number, !track.mixer.mute, t.counter_text, &label).clicked()
+        } else {
+            let mute_label = crate::localized_format!("Mute for {}", track.name);
+            text_toggle(&mut row, vec2(bw, 18.0), "M", track.mixer.mute, t.mute, &mute_label).clicked()
+        };
+        if clicked {
             crate::solo_mute::mute_click(app, id, row.input(|i| i.modifiers));
         }
     }
@@ -814,7 +1055,7 @@ fn name_and_readout(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>) {
     let t = Tokens::current();
     // Volume readout and name, raised over the comments box when it shows.
     let bottom = r.max.y - cx.comments_h();
-    let vr = Rect::from_min_size(pos2(x0 + 4.0, bottom - STRIP_FOOT_H + 4.0), vec2(inner_w - 8.0, 15.0));
+    let vr = Rect::from_min_size(pos2(x0 + 4.0, bottom - cx.foot_h() + cx.comments_h() + 4.0), vec2(inner_w - 8.0, 15.0));
     inset(ui.painter(), vr, t.counter_bg);
     let (_, entered) = editable_readout(
         ui,
@@ -831,6 +1072,10 @@ fn name_and_readout(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>) {
     if let Some(db) = entered {
         let _ = app.engine.execute_merged("mix.volume", &json!({"track": id.0, "db": db}), &format!("fader:{}", id.0));
     }
+    if cx.live {
+        ui.painter().line_segment([pos2(r.max.x, r.min.y), pos2(r.max.x, r.max.y)], Stroke::new(1.0, t.border));
+        return;
+    }
     let kind = match track.kind {
         TrackKind::Audio => "audio",
         TrackKind::Aux => "aux",
@@ -843,6 +1088,9 @@ fn name_and_readout(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>) {
     };
     ui.painter().text(pos2(vr.center().x, vr.max.y + 9.0), Align2::CENTER_CENTER, crate::localization::text(kind), regular(9.5), t.text_dim);
     let nr = Rect::from_min_size(pos2(x0, bottom - 26.0), vec2(inner_w, 18.0));
+    if crate::theme::hardware().is_some() {
+        ui.painter().rect_filled(nr.translate(vec2(0.5, 1.5)), 2.0, Color32::from_black_alpha(120));
+    }
     ui.painter().rect(
         nr,
         CornerRadius::same(2),

@@ -57,6 +57,9 @@ pub fn groove(p: &Painter, x: f32, ys: impl Into<egui::Rangef>, top: Color32) {
 
 pub fn inset(p: &Painter, r: Rect, fill: Color32) {
     let t = Tokens::current();
+    if let Some(hw) = crate::theme::hardware() {
+        return crate::hardware::well(p, r, fill, &hw);
+    }
     p.rect(r, 2.0, fill, Stroke::new(1.0, t.border), StrokeKind::Inside);
     p.hline(r.min.x + 1.0..=r.max.x - 1.0, r.min.y + 1.5, Stroke::new(1.0, Color32::from_black_alpha(60)));
     p.hline(r.min.x + 2.0..=r.max.x - 2.0, r.max.y + 0.5, Stroke::new(1.0, t.edge_light));
@@ -230,6 +233,31 @@ pub fn icon_button(ui: &mut Ui, size: egui::Vec2, icon: &str, on: bool, tip: &st
     resp.on_hover_text(tip)
 }
 
+/// One half of a two-way segmented switch: an icon key, lit in the accent colour when `on`, its
+/// outer corners rounded (`first` rounds the left ones). `tip` is its accessible name.
+pub fn segment(ui: &mut Ui, size: egui::Vec2, icon: &str, on: bool, tip: &str, first: bool) -> Response {
+    let t = Tokens::current();
+    let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, tip));
+    let round = if first { CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 } } else { CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 } };
+    let fill = if on {
+        t.accent
+    } else if resp.hovered() {
+        t.button_hi
+    } else {
+        t.button
+    };
+    let p = ui.painter();
+    p.rect(r, round, fill, Stroke::new(1.0, t.button_border), StrokeKind::Inside);
+    p.hline(r.min.x + 2.0..=r.max.x - 2.0, r.min.y + 1.5, Stroke::new(1.0, Color32::from_white_alpha(if on { 70 } else { 22 })));
+    let s = r.height() * 0.8;
+    icons::draw(p, Rect::from_center_size(r.center(), vec2(s, s)), icon, if on { t.text_dark } else { t.text });
+    if resp.has_focus() {
+        p.rect_stroke(r.shrink(1.5), round, Stroke::new(1.0, t.text), StrokeKind::Inside);
+    }
+    resp.on_hover_text(tip)
+}
+
 /// A compact close/delete button whose cross is painted, not typeset.
 ///
 /// U+2715 is missing from egui 0.37's bundled proportional face (and from the shared fallback set
@@ -257,8 +285,24 @@ pub fn text_toggle(ui: &mut Ui, size: egui::Vec2, text: &str, on: bool, on_color
     let t = Tokens::current();
     let (r, resp) = ui.allocate_exact_size(size, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, tip));
-    key(ui.painter(), r, &resp, if on { on_color } else { key_fill(&resp) });
-    let col = if on { t.text_dark } else { t.text };
+    let col = if let Some(hw) = crate::theme::hardware() {
+        let pressed = resp.is_pointer_button_down_on();
+        let col = crate::hardware::lamp_key(
+            ui.painter(),
+            r,
+            crate::hardware::KeyState { on, hovered: resp.hovered(), pressed },
+            on_color,
+            [t.text_dark, t.text],
+            &hw,
+        );
+        if resp.has_focus() {
+            ui.painter().rect_stroke(r.expand(1.5), 4.0, Stroke::new(1.5, t.accent), StrokeKind::Outside);
+        }
+        col
+    } else {
+        key(ui.painter(), r, &resp, if on { on_color } else { key_fill(&resp) });
+        if on { t.text_dark } else { t.text }
+    };
     ui.painter().text(r.center(), Align2::CENTER_CENTER, text, bold((size.y * 0.62).clamp(8.0, 13.0)), col);
     resp.on_hover_text(tip)
 }
@@ -268,6 +312,12 @@ pub fn rec_toggle(ui: &mut Ui, size: egui::Vec2, on: bool, tip: &str) -> Respons
     let t = Tokens::current();
     let style = button_style(t.rec, Color32::from_rgb(218, 112, 106), 2);
     let resp = IconButton::new(tip, size, &style).selected(on).single_shape_frame().show(ui, |ui, r, tint| {
+        if let Some(hw) = crate::theme::hardware() {
+            let p = ui.painter();
+            crate::hardware::lamp_key(p, r, crate::hardware::KeyState::default(), t.rec, [t.text_dark, t.text], &hw);
+            crate::hardware::jewel(p, r.center(), size.y * 0.24, on, t.rec, &hw);
+            return;
+        }
         key_light(ui.painter(), r.shrink(1.0));
         let rad = size.y * 0.24;
         if on {
@@ -336,6 +386,21 @@ pub(crate) fn selector_box_named(ui: &mut Ui, width: f32, height: f32, text: &st
 /// Rotary knob for pan / send pan (-1..1). Drag vertically; double-click resets. While Ctrl
 /// (Command on a Mac) is held, a drag turns it a tenth as far, as on a [`fader`].
 pub fn pan_knob(ui: &mut Ui, size: f32, value: &mut f32, tip: &str) -> Response {
+    rotary(ui, size, value, true, tip)
+}
+
+/// Rotary knob for a level (send level, 0..1 along the fader taper): its lit arc runs from the
+/// bottom-left end. Drag vertically; double-click turns it all the way down.
+pub fn level_knob(ui: &mut Ui, size: f32, pos: &mut f32, tip: &str) -> Response {
+    let mut v = *pos * 2.0 - 1.0;
+    let resp = rotary(ui, size, &mut v, false, tip);
+    *pos = (v + 1.0) * 0.5;
+    resp
+}
+
+/// A knob over -1..1. A bipolar one lights its arc from the centre and resets to it; another from
+/// the start, resetting to -1.
+fn rotary(ui: &mut Ui, size: f32, value: &mut f32, bipolar: bool, tip: &str) -> Response {
     let t = Tokens::current();
     let (r, resp) = ui.allocate_exact_size(vec2(size, size), Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(*value), tip));
@@ -345,7 +410,7 @@ pub fn pan_knob(ui: &mut Ui, size: f32, value: &mut f32, tip: &str) -> Response 
         *value = (*value + (d.x - d.y) * if fine { 0.001 } else { 0.01 }).clamp(-1.0, 1.0);
     }
     if resp.double_clicked() {
-        *value = 0.0;
+        *value = if bipolar { 0.0 } else { -1.0 };
     }
     let p = ui.painter();
     let c = r.center();
@@ -361,9 +426,21 @@ pub fn pan_knob(ui: &mut Ui, size: f32, value: &mut f32, tip: &str) -> Response 
             })
             .collect()
     };
-    let mid = start + sweep * 0.5;
+    let mid = if bipolar { start + sweep * 0.5 } else { start };
     let at = start + sweep * (*value * 0.5 + 0.5);
     let (a0, a1) = if at < mid { (at, mid) } else { (mid, at) };
+    if let Some(hw) = crate::theme::hardware() {
+        let kr = rad * 0.86;
+        crate::hardware::knob_scale(p, c, kr, start, sweep, 10, &hw);
+        if (a1 - a0) > 0.01 {
+            p.add(egui::Shape::line(arc(a0, a1), Stroke::new(2.0, t.counter_text)));
+        }
+        crate::hardware::knob(p, c, kr, at, &hw);
+        if resp.has_focus() {
+            p.circle_stroke(c, rad + 4.0, Stroke::new(1.5, t.accent));
+        }
+        return resp.on_hover_text(tip);
+    }
     p.add(egui::Shape::line(arc(start, start + sweep), Stroke::new(2.0, t.meter_bg)));
     p.add(egui::Shape::line(arc(a0, a1), Stroke::new(2.0, t.counter_text)));
     p.circle_filled(c + vec2(0.0, 1.0), rad, Color32::from_black_alpha(90));
@@ -416,6 +493,11 @@ pub fn meter(ui: &Ui, r: Rect, level: f32, hold: f32, clip: bool) {
     let (amber, red) = (meter_pos(-12.0), meter_pos(-3.0));
     let zones = [(0.0, amber, t.meter_green), (amber, red, t.meter_yellow), (red, 1.0, t.meter_red)];
     let lit = level_pos(level);
+    if let Some(hw) = crate::theme::hardware() {
+        let colour_at = |k: f32| zones.iter().find(|z| k <= z.1).map_or(t.meter_red, |z| z.2);
+        crate::hardware::segments(p, bar, lit, level_pos(hold), colour_at, &hw);
+        return;
+    }
     let unlit = if t.meter_bg.intensity() > 0.5 { 0.08 } else { 0.18 };
     let mut mesh = Mesh::default();
     for (lo, hi, color) in zones {
@@ -493,10 +575,15 @@ pub fn fader(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str) -> Option<
     resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(db), name));
     let p = ui.painter();
     let slot = fader_slot(r);
-    let cap_w = (r.width() * 0.4).clamp(16.0, 18.0);
-    p.rect_filled(slot, 2.0, t.fader_track);
-    p.vline(slot.min.x + 0.5, slot.min.y + 1.0..=slot.max.y - 1.0, Stroke::new(1.0, Color32::from_black_alpha(120)));
-    p.vline(slot.max.x + 0.5, slot.min.y + 2.0..=slot.max.y - 2.0, Stroke::new(1.0, Color32::from_white_alpha(18)));
+    let hw = crate::theme::hardware();
+    let cap_w = if hw.is_some() { (r.width() * 0.5).clamp(18.0, 24.0) } else { (r.width() * 0.4).clamp(16.0, 18.0) };
+    if let Some(hw) = &hw {
+        crate::hardware::fader_slot(p, slot, hw);
+    } else {
+        p.rect_filled(slot, 2.0, t.fader_track);
+        p.vline(slot.min.x + 0.5, slot.min.y + 1.0..=slot.max.y - 1.0, Stroke::new(1.0, Color32::from_black_alpha(120)));
+        p.vline(slot.max.x + 0.5, slot.min.y + 2.0..=slot.max.y - 2.0, Stroke::new(1.0, Color32::from_white_alpha(18)));
+    }
     let numbers_x = slot.center().x - cap_w * 0.5 - 1.0;
     let mut last = f32::NEG_INFINITY;
     for mark in [12.0f32, 6.0, 0.0, -5.0, -10.0, -15.0, -20.0, -30.0, -40.0, -60.0] {
@@ -510,16 +597,23 @@ pub fn fader(ui: &mut Ui, r: Rect, db: f32, id: egui::Id, name: &str) -> Option<
     let pos = soundcraft_model::fader_db_to_pos(db);
     let y = slot.max.y - slot.height() * pos;
     let cap = Rect::from_center_size(pos2(slot.center().x, y), vec2(cap_w, FADER_CAP_H));
-    p.rect_filled(cap.translate(vec2(0.0, 2.0)).expand(1.0), 4.0, Color32::from_black_alpha(80));
-    let g = Color32::from_gray;
-    p.rect_filled(cap, 3.0, g(34));
-    let face = cap.shrink(1.0);
-    rounded_vgradient(p, face, 2.0, g(236), g(104));
-    vgradient(p, Rect::from_x_y_ranges(face.x_range(), y + 1.0..=face.max.y - 2.0), g(214), g(150));
-    p.hline(face.min.x + 2.0..=face.max.x - 2.0, face.min.y + 1.5, Stroke::new(1.0, Color32::from_white_alpha(110)));
-    p.hline(face.x_range(), y, Stroke::new(2.0, g(30)));
-    for (x, dx) in [(cap.min.x, 2.5), (cap.max.x, -2.5)] {
-        p.add(egui::Shape::convex_polygon(vec![pos2(x, y - 3.0), pos2(x + dx, y), pos2(x, y + 3.0)], g(34), Stroke::NONE));
+    if let Some(hw) = &hw {
+        crate::hardware::fader_cap(p, cap, y, t.accent_dark, hw);
+        if resp.has_focus() {
+            p.rect_stroke(cap.expand(2.0), 4.0, Stroke::new(1.5, t.accent), StrokeKind::Outside);
+        }
+    } else {
+        p.rect_filled(cap.translate(vec2(0.0, 2.0)).expand(1.0), 4.0, Color32::from_black_alpha(80));
+        let g = Color32::from_gray;
+        p.rect_filled(cap, 3.0, g(34));
+        let face = cap.shrink(1.0);
+        rounded_vgradient(p, face, 2.0, g(236), g(104));
+        vgradient(p, Rect::from_x_y_ranges(face.x_range(), y + 1.0..=face.max.y - 2.0), g(214), g(150));
+        p.hline(face.min.x + 2.0..=face.max.x - 2.0, face.min.y + 1.5, Stroke::new(1.0, Color32::from_white_alpha(110)));
+        p.hline(face.x_range(), y, Stroke::new(2.0, g(30)));
+        for (x, dx) in [(cap.min.x, 2.5), (cap.max.x, -2.5)] {
+            p.add(egui::Shape::convex_polygon(vec![pos2(x, y - 3.0), pos2(x + dx, y), pos2(x, y + 3.0)], g(34), Stroke::NONE));
+        }
     }
     if resp.double_clicked() || (resp.clicked() && ui.input(|i| i.modifiers.alt)) {
         return Some(0.0);
@@ -1099,6 +1193,8 @@ mod selector_visual_regressions {
         app.ui.narrow_mix = narrow;
         app.ui.show_tracks_list = false;
         app.ui.mix_views = vec!["io".into()];
+        // The automation-mode selector is part of the classic strip; the loop-based one has none.
+        app.ui.key_scheme = crate::preferences::KeyScheme::Classic;
         app
     }
 
