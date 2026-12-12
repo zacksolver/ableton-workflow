@@ -114,6 +114,25 @@ pub fn specs() -> Vec<CommandSpec> {
             let format = if s.edit.grid_clips_markers { GridScale::ClipsMarkers } else { g.scale() };
             Ok(json!({"grid": g.label(), "format": format.id(), "follow_main": s.edit.grid_follow_main}))
         }),
+        cmd!(noundo "view.grid_feel", "Grid Feel", [], None, "{feel?: straight|triplet|dotted} (no feel: report)", always, |e, p| {
+            let GridValue::Note { value, dotted, triplet } = e.session().edit.grid else {
+                return Err(bad("view.grid_feel", "the grid is not in bars and beats"));
+            };
+            let feel = match str_param(p, "feel") {
+                None => return Ok(json!({"feel": if triplet { "triplet" } else if dotted { "dotted" } else { "straight" }})),
+                Some(f) => f,
+            };
+            let (dotted, triplet) = match feel {
+                "straight" => (false, false),
+                "triplet" => (false, true),
+                "dotted" => (true, false),
+                other => return Err(bad("view.grid_feel", format!("unknown feel `{other}` (straight, triplet or dotted)"))),
+            };
+            let s = e.session_mut();
+            s.edit.grid = GridValue::Note { value, dotted, triplet };
+            s.edit.grid_clips_markers = false;
+            Ok(json!({"feel": feel, "grid": s.edit.grid.label()}))
+        }),
         cmd!(noundo "view.grid_lines", "Show Grid Lines", [], None, "{value?: bool}", always, |e, p| {
             let s = e.session_mut();
             s.edit.grid_lines = p.get("value").and_then(Value::as_bool).unwrap_or(!s.edit.grid_lines);

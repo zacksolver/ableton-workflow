@@ -22,6 +22,7 @@ mod processing_keeps_crossfades;
 mod random_edits;
 mod recording;
 mod return_tracks;
+mod scale;
 mod session_inspect;
 mod session_transport;
 mod split_into_mono;

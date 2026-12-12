@@ -177,7 +177,8 @@ fn main_area_content(app: &mut SoundApp, ui: &mut Ui) {
     }
     app.edit_layout.content_h = content_h;
     let clip_rect = Rect::from_min_max(pos2(full.min.x, tl.min.y), pos2(full.max.x, tl.max.y));
-    let grid = clips::GridLines::new(app.engine.session(), tl);
+    let soft = app.ui.key_scheme == crate::preferences::KeyScheme::Live;
+    let grid = clips::GridLines::new(app.engine.session(), tl, soft, app.ui.grid_contrast);
     let grid_revision = app.engine.revision;
     for (id, r) in app.edit_layout.rows.clone() {
         let row = rect(r);

@@ -4,6 +4,7 @@ use crate::SoundApp;
 use crate::theme::{Tokens, bold, regular};
 use egui::{Align2, Color32, CursorIcon, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
+use soundcraft_midi::scale::{Scale, ScaleKind, root_name};
 use soundcraft_model::{ClipContent, ClipId, Tool};
 use soundcraft_time::TICKS_PER_QUARTER;
 
@@ -143,6 +144,8 @@ struct Roll<'a> {
     scroll: f32,
     grid_ticks: i64,
     rows: i32,
+    /// The session scale: its rows are tinted, others dimmed, root rows marked.
+    scale: Option<Scale>,
 }
 
 impl Roll<'_> {
@@ -244,7 +247,8 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     app.midi.scroll = app.midi.scroll.clamp(0.0, (128.0 * ROW_H - roll.height()).max(0.0));
     let scroll = app.midi.scroll;
     let px_per_tick = roll.width() / len_ticks as f32;
-    let g = Roll { sequence, roll, keys, vel, px_per_tick, len_ticks, scroll, grid_ticks, rows };
+    let scale = soundcraft_engine::session_scale(&s);
+    let g = Roll { sequence, roll, keys, vel, px_per_tick, len_ticks, scroll, grid_ticks, rows, scale };
     let painter = ui.painter().with_clip_rect(roll.union(keys));
     draw_roll_background(&painter, &g);
     // Notes.
@@ -298,7 +302,7 @@ fn grid_ticks_of(app: &SoundApp) -> i64 {
 /// The header toolbar: whole-clip MIDI operations.
 fn midi_toolbar(app: &mut SoundApp, ui: &mut Ui, header: Rect, cid: ClipId, grid_ticks: i64) {
     // Header toolbar: whole-clip MIDI operations.
-    let bar = Rect::from_min_max(pos2(header.max.x - 330.0, header.min.y + 1.0), pos2(header.max.x - 6.0, header.max.y - 1.0));
+    let bar = Rect::from_min_max(pos2(header.max.x - 560.0, header.min.y + 1.0), pos2(header.max.x - 6.0, header.max.y - 1.0));
     let mut tb = ui.new_child(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::right_to_left(egui::Align::Center)));
     tb.spacing_mut().item_spacing.x = 4.0;
     let mut op: Option<(&str, serde_json::Value)> = None;
@@ -314,25 +318,107 @@ fn midi_toolbar(app: &mut SoundApp, ui: &mut Ui, header: Rect, cid: ClipId, grid
     if tb.small_button(crate::localization::text("Quantize")).on_hover_text(crate::localization::text("Quantize to the grid")).clicked() {
         op = Some(("event.quantize", json!({"grid": grid_ticks, "strength": 100})));
     }
+    let scale = soundcraft_engine::session_scale(app.engine.session());
+    if scale.is_some()
+        && tb
+            .small_button(crate::localization::text("Snap to Scale"))
+            .on_hover_text(crate::localization::text("Move notes outside the scale to the nearest note in it"))
+            .clicked()
+    {
+        let _ = app.run("midi.snap_to_scale", json!({"clip": cid.0}));
+    }
+    scale_menu(app, &mut tb, scale);
     if let Some((id, mut p)) = op {
         p["clips"] = json!([cid.0]);
         let _ = app.run(id, p);
     }
 }
 
+/// The scale picker: a root row and a searchable list of scale families, or no scale.
+fn scale_menu(app: &mut SoundApp, ui: &mut Ui, scale: Option<Scale>) {
+    let label = match scale {
+        Some(sc) => {
+            crate::localized_format!("Scale: {name}", name = format!("{} {}", root_name(sc.root), crate::localization::text(sc.kind.label())))
+        }
+        None => crate::localization::text("Scale: None").into(),
+    };
+    let resp = ui.small_button(format!("{label} ⏷")).on_hover_text(crate::localization::text("Highlight a scale in the piano roll"));
+    let filter_id = ui.scope_id().with("scale_filter");
+    egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        ui.set_min_width(260.0);
+        ui.label(crate::localization::text("Root"));
+        egui::Grid::new("scale_roots").spacing(vec2(2.0, 2.0)).show(ui, |ui| {
+            for pc in 0..12u8 {
+                if ui.selectable_label(scale.is_some_and(|s| s.root == pc), root_name(pc)).clicked() {
+                    let _ = app.run("midi.scale", json!({"root": pc, "kind": scale.map_or("major", |s| s.kind.id())}));
+                }
+                if pc == 5 {
+                    ui.end_row();
+                }
+            }
+        });
+        ui.separator();
+        let mut filter: String = ui.data(|d| d.get_temp(filter_id)).unwrap_or_default();
+        let field = ui.add(egui::TextEdit::singleline(&mut filter).hint_text(crate::localization::text("Find a scale")).desired_width(240.0));
+        crate::widgets::named_text_field(field, crate::localization::text("Find a scale"));
+        ui.data_mut(|d| d.insert_temp(filter_id, filter.clone()));
+        let needle = filter.to_lowercase();
+        egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+            for kind in ScaleKind::all() {
+                let name = crate::localization::text(kind.label());
+                if !needle.is_empty() && !name.to_lowercase().contains(&needle) && !kind.label().to_lowercase().contains(&needle) {
+                    continue;
+                }
+                if ui.selectable_label(scale.is_some_and(|s| s.kind == kind), name).clicked() {
+                    let _ = app.run("midi.scale", json!({"root": scale.map_or(0, |s| s.root), "kind": kind.id()}));
+                    ui.close();
+                }
+            }
+        });
+        ui.separator();
+        if ui.selectable_label(scale.is_none(), crate::localization::text("No Scale")).clicked() {
+            let _ = app.run("midi.scale_off", json!({}));
+            ui.close();
+        }
+    });
+}
+
+/// Row and key colours for `pitch`: in a scale, its notes are lifted toward the accent (the root
+/// most), the others sink; without one, the plain black and white rows.
+fn row_colors(pitch: i32, scale: Option<Scale>, accent: Color32) -> (Color32, Color32) {
+    let plain_row = if is_black(pitch) { Color32::from_rgb(30, 30, 32) } else { Color32::from_rgb(40, 40, 42) };
+    let plain_key = if is_black(pitch) { Color32::from_rgb(20, 20, 20) } else { Color32::from_rgb(225, 225, 225) };
+    let Some(sc) = scale else { return (plain_row, plain_key) };
+    let p = pitch.clamp(0, 127) as u8;
+    if sc.is_root(p) {
+        (plain_row.lerp_to_gamma(accent, 0.30), plain_key)
+    } else if sc.contains(p) {
+        (plain_row.lerp_to_gamma(accent, 0.13), plain_key)
+    } else {
+        (plain_row.lerp_to_gamma(Color32::BLACK, 0.45), plain_key.lerp_to_gamma(Color32::from_gray(90), 0.55))
+    }
+}
+
 /// Background rows, piano keys and the grid.
 fn draw_roll_background(painter: &egui::Painter, g: &Roll<'_>) {
     let Roll { roll, keys, px_per_tick, len_ticks, grid_ticks, rows, .. } = *g;
+    let accent = Tokens::current().accent;
     // Background rows and keys.
     let top = g.pitch_at(roll.min.y);
     for r in 0..=rows + 1 {
         let pitch = top - r;
         let y = g.y_of(pitch);
         let row = Rect::from_min_size(pos2(roll.min.x, y), vec2(roll.width(), ROW_H));
-        painter.rect_filled(row, 0.0, if is_black(pitch) { Color32::from_rgb(30, 30, 32) } else { Color32::from_rgb(40, 40, 42) });
+        let (row_fill, key_fill) = row_colors(pitch, g.scale, accent);
+        painter.rect_filled(row, 0.0, row_fill);
         let key = Rect::from_min_size(pos2(keys.min.x, y), vec2(KEY_W - 2.0, ROW_H - 1.0));
-        painter.rect_filled(key, 1.0, if is_black(pitch) { Color32::from_rgb(20, 20, 20) } else { Color32::from_rgb(225, 225, 225) });
-        if pitch.rem_euclid(12) == 0 && (0..=127).contains(&pitch) {
+        painter.rect_filled(key, 1.0, key_fill);
+        let root = g.scale.is_some_and(|sc| (0..=127).contains(&pitch) && sc.is_root(pitch as u8));
+        if root {
+            // The root is marked by shape too, not only colour: a bar at the key's front edge.
+            painter.rect_filled(Rect::from_min_size(key.min, vec2(4.0, key.height())), 0.0, accent);
+        }
+        if (pitch.rem_euclid(12) == 0 || root) && (0..=127).contains(&pitch) {
             painter.text(
                 pos2(key.max.x - 3.0, key.center().y),
                 Align2::RIGHT_CENTER,

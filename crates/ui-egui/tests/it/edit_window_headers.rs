@@ -337,7 +337,11 @@ fn clicking_the_pan_readout_opens_one_slider_on_mono_and_two_on_stereo() {
         let before = undo_steps(&h);
         click(&mut h, pan_at(row));
         assert!(egui::Popup::is_any_open(&h.ctx), "{name}: the click didn't open the sliders");
-        let sliders: Vec<_> = h.query_all_by_role(egui::accesskit::Role::Slider).collect();
+        // Leave out the toolbar's grid contrast knob: only the popup's pan sliders count.
+        let sliders: Vec<_> = h
+            .query_all_by_role(egui::accesskit::Role::Slider)
+            .filter(|n| egui_kittest::kittest::NodeT::accesskit_node(n).label().as_deref() != Some("Grid contrast"))
+            .collect();
         assert_eq!(sliders.len(), panners, "{name}: wrong number of pan sliders");
         assert_eq!(undo_steps(&h), before, "{name}: opening the sliders changed the session");
 

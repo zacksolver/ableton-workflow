@@ -32,40 +32,65 @@ pub(super) fn draw_strip_silence(painter: &egui::Painter, s: &Session, tl: Rect,
 pub(super) struct GridLines {
     bars: Vec<f32>,
     grid: Vec<f32>,
+    /// Lines sit under the clips (the soft grid) rather than over them.
+    under: bool,
+    /// Scales how far the lines stand out from the lane: 0.5 keeps the theme's grid colours.
+    contrast: f32,
 }
 
 impl GridLines {
-    /// Collect and project visible lines before drawing any lanes in this frame.
-    pub(super) fn new(s: &Session, tl: Rect) -> Self {
-        let mut lines = Self::default();
+    /// Collect and project visible lines before drawing any lanes in this frame. With `soft` (the
+    /// loop-based workflow) the grid is always on, under the clips, unless Grid lifts it over them.
+    pub(super) fn new(s: &Session, tl: Rect, soft: bool, contrast: f32) -> Self {
+        let mut lines = Self { under: !s.edit.grid_lines, contrast: contrast.clamp(0.0, 1.0), ..Self::default() };
         let view = Range::new(sample_at(s, tl, tl.min.x).max(0), sample_at(s, tl, tl.max.x));
         let sr = s.sample_rate;
-        // Bar lines always; grid lines when enabled and dense enough.
+        // Bar lines always; grid lines when enabled (or soft) and dense enough.
         let bar = GridValue::Note { value: NoteValue::Bar, dotted: false, triplet: false };
         let bar_px = bar.step_samples(view.start, sr, &s.tempo, s.frame_rate) as f64 / s.edit.zoom.samples_per_px;
         if bar_px > 6.0 {
             lines.bars = bar.lines(view.start, view.end, sr, &s.tempo, s.frame_rate, 600).into_iter().map(|at| x_of(s, tl, at)).collect();
         }
-        if s.edit.grid_lines {
+        if s.edit.grid_lines || soft {
             let step_px = s.edit.grid.step_samples(view.start, sr, &s.tempo, s.frame_rate) as f64 / s.edit.zoom.samples_per_px;
             if s.edit.grid_clips_markers || step_px > 7.0 {
                 let visible_columns = tl.width().ceil().clamp(1.0, 16_384.0) as usize;
                 lines.grid = s.grid_lines(view.start, view.end, visible_columns).into_iter().map(|at| x_of(s, tl, at)).collect();
+            } else if soft {
+                // Too fine to draw: the soft grid falls back to beats, in the grid's feel.
+                let triplet = matches!(s.edit.grid, GridValue::Note { triplet: true, .. });
+                let beat = GridValue::Note { value: NoteValue::Quarter, dotted: false, triplet };
+                let beat_px = beat.step_samples(view.start, sr, &s.tempo, s.frame_rate) as f64 / s.edit.zoom.samples_per_px;
+                if beat_px > 7.0 {
+                    lines.grid = beat.lines(view.start, view.end, sr, &s.tempo, s.frame_rate, 2_000).into_iter().map(|at| x_of(s, tl, at)).collect();
+                }
             }
         }
         lines
+    }
+
+    /// Whether the lines are drawn before the clips (under them) rather than after.
+    pub(super) fn under_clips(&self) -> bool {
+        self.under
     }
 
     /// Draw the prepared lines on one lane, preserving bar and grid colors and stacking order.
     pub(super) fn draw(&self, painter: &egui::Painter, lane: Rect) {
         let t = Tokens::current();
         for (positions, color) in [(&self.bars, t.bar_line), (&self.grid, t.grid_line)] {
-            let col = grid_veil(color, t.playlist_bg);
+            let col = grid_contrast(grid_veil(color, t.playlist_bg), self.contrast);
             for &x in positions {
                 painter.line_segment([pos2(x, lane.min.y), pos2(x, lane.max.y)], Stroke::new(1.0, col));
             }
         }
     }
+}
+
+/// Scales a veil's opacity: 0.5 leaves it as the theme drew it, 0 hides it, 1 doubles it.
+fn grid_contrast(veil: Color32, contrast: f32) -> Color32 {
+    let a = (f32::from(veil.a()) * contrast * 2.0).round().clamp(0.0, 255.0) as u8;
+    let [r, g, b, _] = veil.to_srgba_unmultiplied();
+    Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
 /// Whether clips show their name (View › Clip › Name) in a lane tall enough to carry it.

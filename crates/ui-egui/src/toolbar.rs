@@ -343,8 +343,10 @@ fn grid_nudge(app: &mut SoundApp, ui: &mut Ui) {
         let e = &app.engine.session().edit;
         (e.grid, e.nudge, e.grid_lines, e.grid_follow_main, e.nudge_follow_main, e.grid_clips_markers)
     };
-    let (r, _) = ui.allocate_exact_size(vec2(170.0, 64.0), Sense::hover());
-    ui.painter().rect(r, CornerRadius::same(4), t.counter_bg, Stroke::new(1.0, t.counter_border), StrokeKind::Inside);
+    let (whole, _) = ui.allocate_exact_size(vec2(170.0 + FEEL_W, 64.0), Sense::hover());
+    ui.painter().rect(whole, CornerRadius::same(4), t.counter_bg, Stroke::new(1.0, t.counter_border), StrokeKind::Inside);
+    let r = Rect::from_min_max(whole.min, pos2(whole.max.x - FEEL_W, whole.max.y));
+    grid_feel(app, ui, Rect::from_min_max(pos2(r.max.x, whole.min.y), whole.max), grid);
     let gl = Rect::from_min_size(pos2(r.min.x + 6.0, r.min.y + 8.0), vec2(48.0, 16.0));
     let resp = ui.interact(gl, ui.scope_id().with("grid_lines"), Sense::click());
     key(ui.painter(), gl, &resp, if lines { t.mode_on } else { t.counter_off });
@@ -355,7 +357,9 @@ fn grid_nudge(app: &mut SoundApp, ui: &mut Ui) {
         bold(11.0),
         if lines { t.mode_on_text } else { t.mode_off_text },
     );
-    if resp.on_hover_text(crate::localization::text("Show grid lines")).clicked() {
+    let tip = if app.ui.key_scheme == crate::preferences::KeyScheme::Live { "Show grid lines over the clips" } else { "Show grid lines" };
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, lines, crate::localization::text("Grid")));
+    if resp.on_hover_text(crate::localization::text(tip)).clicked() {
         let _ = app.run("view.grid_lines", json!({}));
     }
     let gr = Rect::from_min_max(pos2(r.min.x + 60.0, r.min.y + 6.0), pos2(r.max.x - 4.0, r.min.y + 26.0));
@@ -380,6 +384,48 @@ fn grid_nudge(app: &mut SoundApp, ui: &mut Ui) {
     value_menu(app, &nresp, "view.nudge", nudge, nudge_follow, false, false);
     for rr in [gr, nr] {
         icons::draw(ui.painter(), Rect::from_center_size(pos2(rr.max.x - 6.0, rr.center().y), vec2(10.0, 10.0)), "triangle_down", t.text_dim);
+    }
+}
+
+/// Width of the grid module's feel column (Straight / Triplet keys and the contrast knob).
+const FEEL_W: f32 = 74.0;
+
+/// Straight and Triplet keys that keep the grid's note value, and a knob for the grid's contrast.
+fn grid_feel(app: &mut SoundApp, ui: &mut Ui, col: Rect, grid: GridValue) {
+    let t = Tokens::current();
+    let triplet = matches!(grid, GridValue::Note { triplet: true, .. });
+    let straight = matches!(grid, GridValue::Note { triplet: false, dotted: false, .. });
+    for (i, (label, feel, on)) in [("Straight", "straight", straight), ("Triplet", "triplet", triplet)].into_iter().enumerate() {
+        let k = Rect::from_min_size(pos2(col.min.x + 2.0, col.min.y + 5.0 + 17.0 * i as f32), vec2(col.width() - 8.0, 15.0));
+        let resp = ui.interact(k, ui.scope_id().with(("grid_feel", feel)), Sense::click());
+        key(ui.painter(), k, &resp, if on { t.mode_on } else { t.counter_off });
+        ui.painter().text(
+            k.center(),
+            Align2::CENTER_CENTER,
+            crate::localization::text(label),
+            bold(10.0),
+            if on { t.mode_on_text } else { t.mode_off_text },
+        );
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, crate::localization::text(label)));
+        if resp.on_hover_text(crate::localization::text("Grid feel: keeps the note value")).clicked() {
+            if !matches!(grid, GridValue::Note { .. }) {
+                let _ = app.run("view.grid", json!({"value": "1/16", "follow_main": false}));
+            }
+            let _ = app.run("view.grid_feel", json!({"feel": feel}));
+        }
+    }
+    let knob = Rect::from_min_size(pos2(col.max.x - 26.0, col.min.y + 40.0), vec2(22.0, 22.0));
+    ui.painter().text(
+        pos2(knob.min.x - 5.0, knob.center().y),
+        Align2::RIGHT_CENTER,
+        crate::localization::text("Contrast"),
+        regular(9.0),
+        t.counter_label,
+    );
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(knob));
+    let mut v = app.ui.grid_contrast;
+    if crate::widgets::level_knob(&mut child, 22.0, &mut v, crate::localization::text("Grid contrast")).changed() || v != app.ui.grid_contrast {
+        let _ = app.run("ui.grid_contrast", json!({"value": v}));
     }
 }
 
@@ -688,7 +734,7 @@ fn tempo_meter(app: &mut SoundApp, ui: &mut Ui) {
         t.counter_text,
     );
     ui.painter().text(pos2(r.min.x + 70.0, r.min.y + 32.0), Align2::RIGHT_CENTER, crate::localization::text("Meter"), regular(11.0), t.counter_label);
-    ui.painter().text(pos2(r.max.x - 8.0, r.min.y + 32.0), Align2::RIGHT_CENTER, meter, mono(11.0), t.counter_text);
+    meter_value(app, ui, Rect::from_min_max(pos2(r.min.x + 76.0, r.min.y + 24.0), pos2(r.max.x - 4.0, r.min.y + 40.0)), &meter);
     ui.painter().text(pos2(r.min.x + 70.0, r.min.y + 48.0), Align2::RIGHT_CENTER, crate::localization::text("Tempo"), regular(11.0), t.counter_label);
     icons::draw(ui.painter(), Rect::from_center_size(pos2(r.min.x + 82.0, r.min.y + 48.0), vec2(13.0, 13.0)), "note", t.counter_text);
     tempo_value(app, ui, r.max.x - 8.0, r.min.y + 48.0, bpm);
@@ -697,6 +743,38 @@ fn tempo_meter(app: &mut SoundApp, ui: &mut Ui) {
     if ui.interact(clk, ui.scope_id().with("click"), Sense::click()).on_hover_text(crate::localization::text("Click")).clicked() {
         let _ = app.run("options.click", json!({}));
     }
+}
+
+/// Meters offered by the toolbar's meter selector.
+const COMMON_METERS: [(u32, u32); 7] = [(2, 4), (3, 4), (4, 4), (5, 4), (6, 8), (7, 8), (12, 8)];
+
+/// The meter at the playhead; a click lists common meters and sets the one chosen on the meter
+/// event at or before the playhead (the session start when there is only one), so the grid follows.
+fn meter_value(app: &mut SoundApp, ui: &mut Ui, rect: Rect, meter: &str) {
+    let t = Tokens::current();
+    let resp = ui.interact(rect, ui.scope_id().with("meter_value"), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.0, t.counter_border), StrokeKind::Inside);
+    }
+    ui.painter().text(pos2(rect.max.x - 14.0, rect.center().y), Align2::RIGHT_CENTER, meter, mono(11.0), t.counter_text);
+    icons::draw(ui.painter(), Rect::from_center_size(pos2(rect.max.x - 6.0, rect.center().y), vec2(10.0, 10.0)), "triangle_down", t.text_dim);
+    let name = crate::localized_format!("Meter {meter}", meter = meter);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &name));
+    let resp = resp.on_hover_text(crate::localization::text("Choose the meter"));
+    egui::Popup::menu(&resp).show(|ui| {
+        ui.set_min_width(90.0);
+        for (num, den) in COMMON_METERS {
+            let label = format!("{num}/{den}");
+            if ui.selectable_label(label == meter, &label).clicked() {
+                let s = app.engine.session();
+                let tick = s.tempo.samples_to_ticks(app.position(), s.sample_rate);
+                let event = s.tempo.meters().iter().rev().find(|m| m.tick <= tick).map_or(0, |m| m.tick);
+                let at = s.tempo.tick_to_samples(event, s.sample_rate);
+                let _ = app.run("event.meter", json!({"numerator": num, "denominator": den, "at": at}));
+                ui.close();
+            }
+        }
+    });
 }
 
 /// The tempo in effect at the playhead, right-aligned at `right`: drag it (Shift for fine steps),

@@ -133,6 +133,8 @@ pub struct UiState {
     pub edit_views: Vec<String>,
     /// How strongly Edit window tracks take on their colour, 0..1 (0: only the colour strip).
     pub track_tint: f32,
+    /// How strongly the timeline grid lines stand out, 0..1 (0.5: the theme's own grid colours).
+    pub grid_contrast: f32,
     /// Open plugin windows (track, slot).
     pub plugin_windows: Vec<(TrackId, usize)>,
     /// The send in the Send window (track, slot).
@@ -225,6 +227,7 @@ impl Default for UiState {
             mix_views: vec!["inserts_ae".into(), "sends_ae".into(), "io".into(), "color".into()],
             edit_views: vec!["color".into()],
             track_tint: 0.5,
+            grid_contrast: 0.5,
             plugin_windows: Vec::new(),
             send_window: None,
             output_window: None,

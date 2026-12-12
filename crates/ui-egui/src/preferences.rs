@@ -215,11 +215,13 @@ struct PreferencesDraft {
     undo_levels: usize,
     sends_default: SendsDefault,
     key_scheme: KeyScheme,
+    grid_contrast: f32,
     theme_edited: bool,
     reduce_visual_effects_edited: bool,
     undo_levels_edited: bool,
     sends_default_edited: bool,
     key_scheme_edited: bool,
+    grid_contrast_edited: bool,
 }
 
 impl PreferencesDraft {
@@ -231,11 +233,13 @@ impl PreferencesDraft {
             undo_levels: app.ui.undo_levels,
             sends_default: app.ui.sends_default,
             key_scheme: app.ui.key_scheme,
+            grid_contrast: app.ui.grid_contrast,
             theme_edited: false,
             reduce_visual_effects_edited: false,
             undo_levels_edited: false,
             sends_default_edited: false,
             key_scheme_edited: false,
+            grid_contrast_edited: false,
         }
     }
 
@@ -256,6 +260,9 @@ impl PreferencesDraft {
         if !self.key_scheme_edited {
             self.key_scheme = app.ui.key_scheme;
         }
+        if !self.grid_contrast_edited {
+            self.grid_contrast = app.ui.grid_contrast;
+        }
     }
 
     /// Remembers which values the user changed during the current UI frame.
@@ -265,6 +272,7 @@ impl PreferencesDraft {
         self.undo_levels_edited |= self.undo_levels != before.undo_levels;
         self.sends_default_edited |= self.sends_default != before.sends_default;
         self.key_scheme_edited |= self.key_scheme != before.key_scheme;
+        self.grid_contrast_edited |= self.grid_contrast != before.grid_contrast;
     }
 }
 
@@ -299,6 +307,7 @@ enum Control {
     UndoLevels,
     SendsDefault,
     KeyScheme,
+    GridContrast,
 }
 
 impl Control {
@@ -316,6 +325,7 @@ impl Control {
             Self::UndoLevels => "Levels of Undo",
             Self::SendsDefault => "Sends Default to",
             Self::KeyScheme => "Keyboard Scheme",
+            Self::GridContrast => "Grid Contrast",
         }
     }
 
@@ -367,6 +377,7 @@ const DISPLAY: &[Section] = &[
             Control::Check("Default Automatic Naming to English"),
             Control::Theme,
             Control::ReduceVisualEffects,
+            Control::GridContrast,
         ],
     },
     Section {
@@ -950,6 +961,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
             let _ = app.run("ui.undo_levels", json!({"levels": draft.undo_levels}));
             let _ = app.run("ui.sends_default", json!({"level": draft.sends_default.id()}));
             let _ = app.run("ui.key_scheme", json!({"scheme": draft.key_scheme.id()}));
+            let _ = app.run("ui.grid_contrast", json!({"value": draft.grid_contrast}));
             open = false;
             app.preferences.discard_draft();
         }
@@ -1194,6 +1206,12 @@ fn control_ui(ui: &mut egui::Ui, page: PreferencesPage, section: &str, index: us
                 for scheme in KeyScheme::ALL {
                     ui.selectable_value(&mut draft.key_scheme, scheme, crate::localization::text(scheme.label()));
                 }
+            });
+        }
+        Control::GridContrast => {
+            ui.horizontal(|ui| {
+                ui.add(egui::Slider::new(&mut draft.grid_contrast, 0.0..=1.0).show_value(false).text(label("Grid Contrast")));
+                ui.label(format!("{:.0} %", draft.grid_contrast * 100.0));
             });
         }
         Control::Check(text) => {

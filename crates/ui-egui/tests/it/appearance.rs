@@ -34,7 +34,12 @@ fn interface_scale_slider_follows_the_pointer() {
             app,
         );
     h.run_steps(6);
-    let rail = h.get_by_role(Role::Slider).rect();
+    // The toolbar's grid contrast knob is a slider too; this test is about the interface scale.
+    let rail = h
+        .query_all_by_role(Role::Slider)
+        .find(|n| egui_kittest::kittest::NodeT::accesskit_node(n).label().as_deref() != Some("Grid contrast"))
+        .unwrap()
+        .rect();
     let start = pos2(rail.left() + rail.width() / 3.0, rail.center().y);
     let end = pos2(rail.right() + 40.0, rail.center().y);
     frame(&mut h, start, Some(true));

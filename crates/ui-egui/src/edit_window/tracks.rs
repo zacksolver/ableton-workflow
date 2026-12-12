@@ -249,8 +249,8 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
     let painter = ui.painter().with_clip_rect(lane.intersect(ui.clip_rect()));
     painter.rect_filled(lane, 0.0, lane_bg);
     let s = app.engine.session_arc();
-    // Shown grid lines go over the clips; otherwise the bar lines stay behind them.
-    if !s.edit.grid_lines {
+    // Shown grid lines go over the clips; otherwise the bar lines (and the soft grid) stay behind them.
+    if grid.under_clips() {
         grid.draw(&painter, lane);
     }
     let view = Range::new(sample_at(&s, tl, tl.min.x), sample_at(&s, tl, tl.max.x));
@@ -290,7 +290,7 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
     }
     draw_live_take(app, &painter, &s, track, tl, lane);
     crate::video_track::draw_lane(app, &painter, &s, &drawn, tl, lane);
-    if s.edit.grid_lines {
+    if !grid.under_clips() {
         grid.draw(&painter, lane);
     }
     if let Some(p) = &auto_view {

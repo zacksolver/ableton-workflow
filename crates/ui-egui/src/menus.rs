@@ -82,6 +82,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
     ("ui.theme", "Appearance", "", None),
     ("ui.reduce_visual_effects", "Reduce Visual Effects", "", None),
     ("ui.key_scheme", "Keyboard Scheme", "", None),
+    ("ui.grid_contrast", "Grid Contrast", "", None),
     ("ui.undo_levels", "Levels of Undo", "", None),
     ("ui.sends_default", "Sends Default to", "", None),
     ("ui.agent_settings", "Agent Settings", "", None),
@@ -983,6 +984,17 @@ pub fn run_ui_command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<
             };
             app.ui.key_scheme = scheme;
             json!({"scheme": scheme.id()})
+        }
+        "ui.grid_contrast" => {
+            match p.get("value") {
+                None => {}
+                Some(v) => match v.as_f64().filter(|v| v.is_finite()) {
+                    // Accept 0..1 or a percentage.
+                    Some(v) => app.ui.grid_contrast = (if v > 1.0 { v / 100.0 } else { v }).clamp(0.0, 1.0) as f32,
+                    None => return Some(Err(format!("grid contrast must be a number from 0 to 1 (or 0 to 100 %), not {v}"))),
+                },
+            }
+            json!({"value": app.ui.grid_contrast})
         }
         "ui.undo_levels" => {
             if let Some(levels) = p.get("levels").and_then(Value::as_u64) {
