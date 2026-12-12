@@ -86,14 +86,14 @@ mod palette_lock {
     }
 }
 
-/// The Appearance setting (`ui.theme {mode}`). Dark by default; System, Light and Vintage are opt-in.
+/// The Appearance setting (`ui.theme {mode}`). Vintage by default; Dark, Light and System are opt-in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
     System,
     Light,
-    #[default]
     Dark,
+    #[default]
     Vintage,
 }
 
@@ -440,7 +440,7 @@ impl Tokens {
         border_light: Color32::from_rgb(82, 70, 57),
         edge_light: Color32::from_rgba_premultiplied(26, 22, 16, 26),
         text: Color32::from_rgb(237, 227, 204),
-        text_dim: Color32::from_rgb(186, 173, 148),
+        text_dim: Color32::from_rgb(204, 192, 166),
         text_dark: Color32::from_rgb(28, 20, 12),
         header_text: Color32::from_rgb(228, 214, 186),
         counter_bg: Color32::from_rgb(18, 12, 6),
@@ -516,8 +516,24 @@ impl Tokens {
     }
 }
 
+thread_local! {
+    /// A palette pinned for this thread only, overriding the process-wide one (see [`pin_palette`]).
+    static PINNED: std::cell::Cell<Option<Palette>> = const { std::cell::Cell::new(None) };
+}
+
+/// Pin the palette this thread paints with, whatever other threads apply; `None` follows the
+/// process-wide palette again. For tests that check one look while others in the same process
+/// paint another.
+#[doc(hidden)]
+pub fn pin_palette(palette: Option<Palette>) {
+    PINNED.with(|p| p.set(palette));
+}
+
 /// The active palette.
 pub fn palette() -> Palette {
+    if let Some(pinned) = PINNED.with(std::cell::Cell::get) {
+        return pinned;
+    }
     match PALETTE.load(Ordering::Relaxed) {
         1 => Palette::Light,
         2 => Palette::Vintage,
@@ -567,12 +583,14 @@ pub struct Hardware {
     pub plate_ink: Color32,
     /// The rack rail the menu bar is cut from: darker than a faceplate, top and bottom.
     pub rail: [Color32; 2],
+    /// Section titles enamelled onto a faceplate ("MASTER", "RETURNS"), red as on a rack module.
+    pub section_ink: Color32,
 }
 
 impl Hardware {
     pub const VINTAGE: Hardware = Hardware {
-        faceplate: [Color32::from_rgb(60, 53, 46), Color32::from_rgb(44, 39, 34)],
-        grain: Color32::from_rgba_premultiplied(9, 8, 7, 9),
+        faceplate: [Color32::from_rgb(52, 70, 90), Color32::from_rgb(36, 50, 66)],
+        grain: Color32::from_rgba_premultiplied(8, 10, 12, 10),
         engrave_shadow: Color32::from_rgba_premultiplied(0, 0, 0, 150),
         engrave_lip: Color32::from_rgba_premultiplied(26, 24, 20, 26),
         screw: [Color32::from_rgb(196, 186, 168), Color32::from_rgb(92, 84, 72)],
@@ -596,6 +614,7 @@ impl Hardware {
         plate: [Color32::from_rgb(214, 208, 194), Color32::from_rgb(150, 143, 130)],
         plate_ink: Color32::from_rgb(30, 24, 18),
         rail: [Color32::from_rgb(40, 35, 30), Color32::from_rgb(24, 20, 17)],
+        section_ink: Color32::from_rgb(240, 122, 92),
     };
 }
 
@@ -732,13 +751,13 @@ mod tests {
     }
 
     #[test]
-    fn dark_is_the_default() {
-        assert_eq!(ThemeMode::default(), ThemeMode::Dark);
-        assert_eq!(UiState::default().theme, ThemeMode::Dark);
+    fn vintage_is_the_default() {
+        assert_eq!(ThemeMode::default(), ThemeMode::Vintage);
+        assert_eq!(UiState::default().theme, ThemeMode::Vintage);
         assert_eq!(UiState::default().language, crate::localization::Language::English);
-        // Prefs saved before the setting existed load as Dark.
+        // Prefs saved before the setting existed load as Vintage.
         let old: UiState = serde_json::from_value(json!({"show_tracks_list": false})).unwrap();
-        assert_eq!(old.theme, ThemeMode::Dark);
+        assert_eq!(old.theme, ThemeMode::Vintage);
         assert_eq!(old.language, crate::localization::Language::English);
         assert!(!old.show_tracks_list);
     }
@@ -764,7 +783,7 @@ mod tests {
     #[test]
     fn theme_command_sets_and_reports_the_mode() {
         let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
-        assert_eq!(app.run("ui.theme", json!({})), Ok(json!({"mode": "dark"})));
+        assert_eq!(app.run("ui.theme", json!({})), Ok(json!({"mode": "vintage"})));
         assert_eq!(app.run("ui.theme", json!({"mode": "light"})), Ok(json!({"mode": "light"})));
         assert_eq!(app.ui.theme, ThemeMode::Light);
         assert!(app.run("ui.theme", json!({"mode": "sepia"})).is_err());

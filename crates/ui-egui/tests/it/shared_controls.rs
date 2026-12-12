@@ -48,6 +48,8 @@ fn pointer(pos: egui::Pos2, pressed: bool) -> Event {
 
 #[test]
 fn tool_and_record_buttons_preserve_distinct_selected_colors_and_caller_state() {
+    // These check the flat keys; other tests in this binary paint the hardware look meanwhile.
+    theme::pin_palette(Some(theme::Palette::Dark));
     for record in [false, true] {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -72,6 +74,8 @@ fn tool_and_record_buttons_preserve_distinct_selected_colors_and_caller_state() 
 
 #[test]
 fn tool_and_record_buttons_handle_keyboard_disabled_state_and_cancelled_clicks() {
+    // These check the flat keys; other tests in this binary paint the hardware look meanwhile.
+    theme::pin_palette(Some(theme::Palette::Dark));
     for record in [false, true] {
         for key_code in [Key::Enter, Key::Space] {
             let ctx = egui::Context::default();
@@ -166,6 +170,8 @@ fn track_record_button_arms_the_track_without_starting_transport() {
 
 #[test]
 fn shared_controls_visuals() {
+    // These check the flat keys; other tests in this binary paint the hardware look meanwhile.
+    theme::pin_palette(Some(theme::Palette::Dark));
     let Some(directory) = std::env::var_os("CRAFT_UI_SUITE_SHOTS").map(std::path::PathBuf::from) else { return };
     std::fs::create_dir_all(&directory).unwrap();
     for scale in [1.0, 2.0] {

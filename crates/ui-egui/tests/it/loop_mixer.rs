@@ -1,4 +1,4 @@
-//! The Mix window under the default loop-based key scheme: return strips on the right, one send knob
+//! The Mix window under the default loop-based key scheme: the master leftmost, then the returns, then the tracks, one send knob
 //! per return on an audio strip, one balance knob on a stereo strip, and no Tracks panel.
 
 use egui::accesskit::Role;
@@ -17,6 +17,7 @@ fn mixer(returns: usize) -> Harness<'static, SoundApp> {
     for _ in 0..returns {
         app.run("track.new_return", json!({})).unwrap();
     }
+    app.run("track.new", json!({"name": "Main", "kind": "master", "format": "stereo"})).unwrap();
     app.run("window.mix", json!({})).unwrap();
     let mut h = Harness::builder().with_context_setup(soundcraft_ui_egui::framework::install_headless).with_size(vec2(1400.0, 900.0)).build_ui_state(
         |ui, app: &mut SoundApp| {
@@ -38,14 +39,24 @@ fn fader_x(h: &Harness<'_, SoundApp>, track: &str) -> f32 {
 }
 
 #[test]
-fn return_strips_sit_right_of_every_other_strip() {
+fn return_strips_sit_between_the_master_and_the_other_strips() {
     let h = mixer(2);
     let returns = names(&h, TrackKind::Aux);
     assert_eq!(returns.len(), 2);
     let others = ["Kick", "Keys"].map(|name| fader_x(&h, name));
     for ret in &returns {
         let x = fader_x(&h, ret);
-        assert!(others.iter().all(|other| x > *other), "{ret} at {x} is right of the other strips {others:?}");
+        assert!(others.iter().all(|other| x < *other), "{ret} at {x} is left of the other strips {others:?}");
+        assert!(fader_x(&h, "Main") < x, "{ret} at {x} is right of the master");
+    }
+}
+
+#[test]
+fn the_master_strip_is_leftmost() {
+    let h = mixer(1);
+    let master = fader_x(&h, "Main");
+    for name in names(&h, TrackKind::Aux).iter().map(String::as_str).chain(["Kick", "Keys"]) {
+        assert!(master < fader_x(&h, name), "the master is left of {name}");
     }
 }
 
@@ -66,7 +77,7 @@ fn an_audio_strip_has_one_send_knob_per_return() {
 fn a_stereo_track_has_one_pan_knob() {
     let h = mixer(0);
     let session = h.state().engine.session();
-    let stereo: Vec<_> = session.tracks.iter().filter(|t| t.kind == TrackKind::Audio).collect();
+    let stereo: Vec<_> = session.tracks.iter().filter(|t| matches!(t.kind, TrackKind::Audio | TrackKind::Master)).collect();
     assert!(!stereo.is_empty() && stereo.iter().all(|t| t.mixer.pan.len() == 2), "the tracks are stereo");
     // The panning knobs are labelled alike, so count them across the strips: one each, not a pair each.
     assert_eq!(h.query_all_by_label_contains("Pan (drag").count(), stereo.len());

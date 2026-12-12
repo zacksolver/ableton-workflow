@@ -75,6 +75,15 @@ pub const PRESSED_SHADE: [f32; 2] = [-0.14, 0.02];
 
 /// A key in `fill`, softly lit from above; it sinks while pressed.
 pub fn key(p: &Painter, r: Rect, resp: &Response, fill: Color32) {
+    if let Some(hw) = crate::theme::hardware() {
+        // A moulded key cap seated in a dark bezel, lit from above; it sinks while pressed.
+        p.rect_filled(r.translate(vec2(0.0, 1.0)), 3.5, Color32::from_black_alpha(140));
+        p.rect_filled(r, 3.5, hw.vu_bezel);
+        let face = r.shrink(1.5).translate(vec2(0.0, if resp.is_pointer_button_down_on() { 0.8 } else { 0.0 }));
+        rounded_vgradient(p, face, 2.5, shade(fill, 0.14), shade(fill, -0.22));
+        p.hline(face.min.x + 2.0..=face.max.x - 2.0, face.min.y + 1.0, Stroke::new(1.0, Color32::from_white_alpha(46)));
+        return;
+    }
     let face = r.shrink(1.0);
     if resp.is_pointer_button_down_on() {
         let [top, bottom] = PRESSED_SHADE;
@@ -165,7 +174,13 @@ impl<'a> IconButton<'a> {
         }
         let visuals = self.style.visuals(self.selected, response.hovered(), response.is_pointer_button_down_on());
         let stroke = bounded_stroke(visuals.stroke, rect);
-        if self.single_shape_frame {
+        let mut tint = visuals.icon;
+        if let Some(hw) = crate::theme::hardware() {
+            // The hardware look: a lamp key, lit in the selected colour when on.
+            let key = crate::hardware::KeyState { on: self.selected, hovered: response.hovered(), pressed: response.is_pointer_button_down_on() };
+            let ink = [Tokens::current().text_dark, self.style.normal.icon];
+            tint = crate::hardware::lamp_key(ui.painter(), rect, key, self.style.selected.fill, ink, &hw);
+        } else if self.single_shape_frame {
             ui.painter().rect(rect, self.style.corner_radius, visuals.fill, stroke, StrokeKind::Inside);
         } else {
             if visuals.fill != Color32::TRANSPARENT {
@@ -175,7 +190,7 @@ impl<'a> IconButton<'a> {
                 ui.painter().rect_stroke(rect, self.style.corner_radius, stroke, StrokeKind::Inside);
             }
         }
-        paint_icon(ui, rect, visuals.icon);
+        paint_icon(ui, rect, tint);
         if response.has_focus() && rect.width() > 4.0 && rect.height() > 4.0 {
             let focus_rect = rect.shrink(2.0);
             let stroke = bounded_stroke(self.style.focus_stroke, focus_rect);
@@ -226,7 +241,9 @@ pub fn icon_button(ui: &mut Ui, size: egui::Vec2, icon: &str, on: bool, tip: &st
     let tip = crate::localization::text(tip);
     let style = button_style(t.accent, t.text, 3);
     let resp = IconButton::new(tip, size, &style).selected(on).single_shape_frame().show(ui, |ui, r, tint| {
-        key_light(ui.painter(), r.shrink(1.0));
+        if crate::theme::hardware().is_none() {
+            key_light(ui.painter(), r.shrink(1.0));
+        }
         let s = r.height().min(r.width()) * 0.78;
         icons::draw(ui.painter(), Rect::from_center_size(r.center(), vec2(s, s)), icon, tint);
     });
@@ -239,6 +256,16 @@ pub fn segment(ui: &mut Ui, size: egui::Vec2, icon: &str, on: bool, tip: &str, f
     let t = Tokens::current();
     let (r, resp) = ui.allocate_exact_size(size, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, tip));
+    if let Some(hw) = crate::theme::hardware() {
+        let key = crate::hardware::KeyState { on, hovered: resp.hovered(), pressed: resp.is_pointer_button_down_on() };
+        let ink = crate::hardware::lamp_key(ui.painter(), r, key, t.accent, [t.text_dark, t.text], &hw);
+        let s = r.height() * 0.78;
+        icons::draw(ui.painter(), Rect::from_center_size(r.center(), vec2(s, s)), icon, ink);
+        if resp.has_focus() {
+            ui.painter().rect_stroke(r.expand(1.5), 4.0, Stroke::new(1.5, t.accent), StrokeKind::Outside);
+        }
+        return resp.on_hover_text(tip);
+    }
     let round = if first { CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 } } else { CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 } };
     let fill = if on {
         t.accent

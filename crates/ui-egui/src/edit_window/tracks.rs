@@ -229,7 +229,17 @@ pub(super) fn track_row(app: &mut SoundApp, ui: &mut Ui, id: TrackId, row: Rect,
     }
     let main_h = track.height.points();
     let lane = lane_rect(track, row, tl);
-    ui.painter().rect_filled(head, 0.0, head_bg);
+    if let Some(hw) = crate::theme::hardware() {
+        // The hardware look: each header is a small enamel faceplate, lit a little brighter when selected.
+        let mut plate = hw;
+        if selected {
+            plate.faceplate = plate.faceplate.map(|c| crate::widgets::shade(c, 0.14));
+        }
+        crate::hardware::faceplate(ui.painter(), head, &plate, id.0 as u32 * 7 + 3);
+        ui.painter().hline(head.min.x..=head.max.x, head.max.y - 1.0, Stroke::new(1.0, egui::Color32::from_black_alpha(120)));
+    } else {
+        ui.painter().rect_filled(head, 0.0, head_bg);
+    }
     paint_strip(ui, &s, track, head);
     ui.painter().line_segment([pos2(head.min.x, row.max.y + 0.5), pos2(tl.max.x, row.max.y + 0.5)], Stroke::new(1.0, t.border));
     ui.painter().hline(strip_rect(&s, track, head).max.x..=head.max.x, head.min.y + 0.5, Stroke::new(1.0, t.edge_light));

@@ -141,7 +141,15 @@ fn name_plate(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect, select
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(head.min.x + x, head.min.y + y), vec2(w, h));
     let indent = folder_depth(app.engine.session(), track) as f32 * 10.0;
     let name_r = at(16.0 + indent, 1.5, 97.0 - indent, 15.0);
-    if selected {
+    let hw = crate::theme::hardware();
+    if let Some(hw) = &hw {
+        // A brushed aluminium nameplate, lit amber when the track is selected.
+        let p = ui.painter();
+        p.rect_filled(name_r.expand(1.0), 3.0, hw.vu_bezel);
+        let [top, bottom] = if selected { [shade(t.counter_text, 0.1), shade(t.counter_text, -0.18)] } else { hw.plate };
+        crate::widgets::rounded_vgradient(p, name_r, 2.0, top, bottom);
+        p.hline(name_r.min.x + 2.0..=name_r.max.x - 2.0, name_r.min.y + 0.5, Stroke::new(1.0, Color32::from_white_alpha(90)));
+    } else if selected {
         ui.painter().rect_filled(name_r, 2.0, t.name_field_sel);
     }
     let shown_name = if app.engine.session().edit.flag("edit_view.track_number") {
@@ -150,7 +158,11 @@ fn name_plate(app: &mut SoundApp, ui: &mut Ui, track: &Track, head: Rect, select
     } else {
         track.name.clone()
     };
-    let name_color = if selected { t.text_dark } else { t.text.lerp_to_gamma(t.text_dim, 0.4) };
+    let name_color = match (&hw, selected) {
+        (Some(hw), _) => hw.plate_ink,
+        (None, true) => t.text_dark,
+        (None, false) => t.text.lerp_to_gamma(t.text_dim, 0.4),
+    };
     let font = bold(12.5);
     let galley = ui.painter().layout_no_wrap(shown_name.clone(), font.clone(), name_color);
     let overflows = galley.size().x > name_r.width() - 3.0;

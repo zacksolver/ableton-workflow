@@ -132,6 +132,33 @@ pub fn engraved(p: &Painter, pos: Pos2, align: Align2, text: &str, font: FontId,
     p.text(pos, align, text, font, ink)
 }
 
+/// A blank rack panel filling `r`: darker enamel with a screw in each corner and rows of vent slots
+/// down its middle, so empty rack space reads as hardware rather than a hole.
+pub fn blank_plate(p: &Painter, r: Rect, hw: &Hardware, seed: u32) {
+    let mut plate = *hw;
+    plate.faceplate = plate.faceplate.map(|c| shade(c, -0.35));
+    faceplate(p, r, &plate, seed);
+    p.rect_stroke(r.shrink(0.5), 2.0, Stroke::new(1.0, Color32::from_black_alpha(140)), egui::StrokeKind::Inside);
+    for (n, (x, y)) in
+        [(r.min.x + 9.0, r.min.y + 9.0), (r.max.x - 9.0, r.min.y + 9.0), (r.min.x + 9.0, r.max.y - 9.0), (r.max.x - 9.0, r.max.y - 9.0)]
+            .into_iter()
+            .enumerate()
+    {
+        screw(p, pos2(x, y), 3.0, screw_turn(seed + n as u32), hw);
+    }
+    if r.width() < 60.0 || r.height() < 80.0 {
+        return;
+    }
+    let slot_w = (r.width() - 60.0).min(220.0);
+    let mut y = r.center().y - 60.0;
+    for _ in 0..9 {
+        let s = Rect::from_center_size(pos2(r.center().x, y), vec2(slot_w, 4.0));
+        p.rect_filled(s, 2.0, Color32::from_black_alpha(190));
+        p.hline(s.min.x + 2.0..=s.max.x - 2.0, s.max.y + 0.5, Stroke::new(1.0, hw.engrave_lip));
+        y += 15.0;
+    }
+}
+
 /// A walnut side cheek filling `r`: an oiled wood face with a wavy grain running down it.
 pub fn walnut(p: &Painter, r: Rect, hw: &Hardware, seed: u32) {
     let mut mesh = Mesh::default();

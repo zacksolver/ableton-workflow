@@ -135,7 +135,14 @@ pub(super) fn selection_markers(x0: f32, x1: f32, row: Rect, fill: Color32, outl
 pub(super) fn draw_rulers(app: &mut SoundApp, ui: &mut Ui, area: Rect, tl: Rect, rulers: &[String]) {
     let t = Tokens::current();
     let s = app.engine.session_arc();
-    ui.painter().rect_filled(area, 0.0, t.ruler_bg);
+    if let Some(hw) = crate::theme::hardware() {
+        // The hardware look: the rulers are a printed scale on a dark enamel strip.
+        let mut plate = hw;
+        plate.faceplate = plate.faceplate.map(|c| crate::widgets::shade(c, -0.2));
+        crate::hardware::faceplate(ui.painter(), area, &plate, 23);
+    } else {
+        ui.painter().rect_filled(area, 0.0, t.ruler_bg);
+    }
     let view = Range::new(sample_at(&s, tl, tl.min.x), sample_at(&s, tl, tl.max.x));
     let sr = s.sample_rate;
     let head_w = track_header_width(&s);

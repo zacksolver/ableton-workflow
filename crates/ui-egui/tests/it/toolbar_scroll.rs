@@ -1,6 +1,7 @@
 //! Regression test for #264: the Edit toolbar clipped its tools in a narrow window; it now scrolls horizontally.
 
 use egui::{Event, Pos2, Shape, vec2};
+use egui_kittest::kittest::Queryable;
 use serde_json::json;
 use soundcraft_ui_egui::{Services, SoundApp};
 
@@ -35,7 +36,8 @@ fn a_narrow_window_scrolls_the_toolbar_to_reach_the_tempo() {
     }
     // Off the right edge, so egui culls it (or paints it beyond the window).
     assert!(tempo(&h).is_none_or(|(r, _)| r.min.x > WIDTH), "the tempo should start off-screen in a {WIDTH} pt window");
-    let y = 40.0;
+    // Level with the toolbar's keys, whatever the menu bar's height in the active look.
+    let y = h.get_by_label("Zoom out (Cmd+[)").rect().center().y;
 
     // Wheel over the toolbar (a vertical wheel does not scroll a horizontal-only area, a horizontal one does).
     for _ in 0..12 {

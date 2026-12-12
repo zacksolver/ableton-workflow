@@ -81,6 +81,8 @@ fn waveforms(ctx: &egui::Context, app: &mut SoundApp, name: &str, below: f32) ->
 
 #[test]
 fn blocks_hide_waveforms_and_playlist_lanes_show_them() {
+    // Counted as meshes in the flat look; the hardware look paints its faces with meshes too.
+    soundcraft_ui_egui::theme::pin_palette(Some(soundcraft_ui_egui::theme::Palette::Dark));
     let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
     app.engine.execute("track.playlist_duplicate", &json!({"track": "Bass"})).unwrap();
     app.engine.execute("track.view", &json!({"tracks": ["Bass"], "view": "playlists"})).unwrap();

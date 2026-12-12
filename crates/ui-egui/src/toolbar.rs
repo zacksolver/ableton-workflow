@@ -14,7 +14,17 @@ pub const HEIGHT: f32 = 78.0;
 fn group(ui: &mut Ui, w: f32, h: f32, add: impl FnOnce(&mut Ui, Rect)) {
     let t = Tokens::current();
     let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-    ui.painter().rect(r, CornerRadius::same(4), t.toolbar_group, Stroke::new(1.0, t.group_border), StrokeKind::Inside);
+    if let Some(hw) = crate::theme::hardware() {
+        // An enamel module seated in the rail: a dark bezel, a grained face, a lit top edge.
+        let p = ui.painter();
+        p.rect_filled(r.translate(vec2(0.0, 1.5)), 5.0, Color32::from_black_alpha(120));
+        p.rect_filled(r, 5.0, hw.vu_bezel);
+        let face = r.shrink(1.5);
+        crate::hardware::faceplate(p, face, &hw, (r.min.x as u32).wrapping_mul(31));
+        p.hline(face.min.x + 3.0..=face.max.x - 3.0, face.min.y + 0.5, Stroke::new(1.0, Color32::from_white_alpha(34)));
+    } else {
+        ui.painter().rect(r, CornerRadius::same(4), t.toolbar_group, Stroke::new(1.0, t.group_border), StrokeKind::Inside);
+    }
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink(5.0)).layout(egui::Layout::left_to_right(egui::Align::Min)));
     add(&mut child, r);
 }
@@ -22,7 +32,12 @@ fn group(ui: &mut Ui, w: f32, h: f32, add: impl FnOnce(&mut Ui, Rect)) {
 pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
     let full = ui.max_rect();
-    ui.painter().rect_filled(full, 0.0, t.toolbar_bg);
+    if let Some(hw) = crate::theme::hardware() {
+        crate::widgets::vgradient(ui.painter(), full, hw.rail[0], hw.rail[1]);
+        crate::hardware::grain(ui.painter(), full, &hw, 19);
+    } else {
+        ui.painter().rect_filled(full, 0.0, t.toolbar_bg);
+    }
     ui.add_space(4.0);
     // Solid bar: it takes its own strip under the groups instead of floating over their bottom row.
     // ponytail: HEIGHT (4 + 64 + the 10 pt bar) is sized for it by hand; taller groups would clip it.

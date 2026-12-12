@@ -118,40 +118,96 @@ fn strips(app: &mut SoundApp, ui: &mut Ui) {
     // are drawn and used from the next frame on.
     let body_id = ui.scope_id().with("mix_strip_body");
     let body = ui.ctx().data(|d| d.get_temp::<f32>(body_id)).unwrap_or(MIN_STRIP_H).max(MIN_STRIP_H);
-    let tall = ui.available_height() < body + rows as f32 * BAND_H;
+    // The loop-based Mix's sections give a title strip and a frame of the height to their titles.
+    let framing = if live_mixer(app) { SECTION_TITLE_H + SECTION_FRAME } else { 0.0 };
+    let tall = ui.available_height() - framing < body + rows as f32 * BAND_H;
     let run = StripRun { rows, tall, body, scroll_to };
-    // The loop-based workflow keeps the return tracks and the master in their own section on the right,
-    // with a key to add another return; every other track scrolls on the left.
-    let returns: Vec<TrackId> = if live_mixer(app) {
-        ids.iter().copied().filter(|id| s.track(*id).is_some_and(|t| matches!(t.kind, TrackKind::Aux | TrackKind::Master))).collect()
-    } else {
-        Vec::new()
-    };
-    let (main, main_bands): (Vec<TrackId>, Vec<Vec<TrackId>>) =
-        ids.iter().zip(&bands).filter(|(id, _)| !returns.contains(id)).map(|(id, b)| (*id, b.clone())).unzip();
     let full = ui.available_rect_before_wrap();
-    let side_w = if live_mixer(app) { returns.len() as f32 * (strip_width(app.ui.narrow_mix) + 1.0) + ADD_RETURN_W + 6.0 } else { 0.0 };
-    let side_w = side_w.min(full.width() * 0.6);
-    let main_rect = Rect::from_min_max(full.min, pos2(full.max.x - side_w, full.max.y));
-    let mut needed = ui.scope_builder(egui::UiBuilder::new().max_rect(main_rect), |ui| strip_run(app, ui, &main, &main_bands, &run, "main")).inner;
-    if side_w > 0.0 {
-        let side = Rect::from_min_max(pos2(main_rect.max.x, full.min.y), full.max);
-        let p = ui.painter();
-        p.rect_filled(side, 0.0, Tokens::current().window_bg);
-        p.vline(side.min.x + 2.5, side.y_range(), Stroke::new(2.0, Tokens::current().border));
-        let add = Rect::from_min_size(pos2(side.min.x + 6.0, side.min.y + rows as f32 * BAND_H), vec2(ADD_RETURN_W, side.height().min(120.0)));
-        add_return_key(app, ui, add);
-        let strips_rect = Rect::from_min_max(pos2(add.max.x, side.min.y), side.max);
-        let empty: Vec<Vec<TrackId>> = returns.iter().map(|_| Vec::new()).collect();
-        let side_needed =
-            ui.scope_builder(egui::UiBuilder::new().max_rect(strips_rect), |ui| strip_run(app, ui, &returns, &empty, &run, "returns")).inner;
-        needed = needed.max(side_needed);
-    }
+    let needed = if live_mixer(app) {
+        sectioned(app, ui, full, &ids, &bands, &run)
+    } else {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(full), |ui| strip_run(app, ui, &ids, &bands, &run, "main")).inner
+    };
     ui.allocate_rect(full, Sense::hover());
     if (needed - body).abs() > 0.5 {
         ui.ctx().data_mut(|d| d.insert_temp(body_id, needed));
         ui.ctx().request_repaint();
     }
+}
+
+/// Height of the engraved title strip along the foot of a mixer section.
+pub(crate) const SECTION_TITLE_H: f32 = 20.0;
+/// Gap between two mixer sections.
+const SECTION_GAP: f32 = 6.0;
+
+/// The loop-based Mix as three framed sections, left to right: the master, the return tracks (with a key to
+/// add one) and the other tracks, which scroll. Returns the body height the strips need.
+fn sectioned(app: &mut SoundApp, ui: &mut Ui, full: Rect, ids: &[TrackId], bands: &[Vec<TrackId>], run: &StripRun) -> f32 {
+    let s = app.engine.session();
+    let kind = |id: &TrackId| s.track(*id).map(|t| t.kind);
+    let master: Vec<TrackId> = ids.iter().copied().filter(|id| kind(id) == Some(TrackKind::Master)).collect();
+    let returns: Vec<TrackId> = ids.iter().copied().filter(|id| kind(id) == Some(TrackKind::Aux)).collect();
+    let (main, main_bands): (Vec<TrackId>, Vec<Vec<TrackId>>) =
+        ids.iter().zip(bands).filter(|(id, _)| !master.contains(id) && !returns.contains(id)).map(|(id, b)| (*id, b.clone())).unzip();
+    let sw = strip_width(app.ui.narrow_mix) + 1.0;
+    let frame = 2.0 * SECTION_FRAME;
+    let master_w = if master.is_empty() { 0.0 } else { (master.len() as f32 * sw + frame).min(full.width() * 0.3) };
+    let returns_w = (returns.len() as f32 * sw + ADD_RETURN_W + 2.0 + frame).min((full.width() - master_w) * 0.5);
+    let mut x = full.min.x;
+    let mut take = |w: f32| {
+        let r = Rect::from_min_max(pos2(x, full.min.y), pos2((x + w).min(full.max.x), full.max.y));
+        x = r.max.x + SECTION_GAP;
+        r
+    };
+    let master_rect = (!master.is_empty()).then(|| take(master_w));
+    let returns_rect = take(returns_w);
+    let tracks_rect = Rect::from_min_max(pos2(x.min(full.max.x), full.min.y), full.max);
+    let no_bands = |v: &[TrackId]| -> Vec<Vec<TrackId>> { v.iter().map(|_| Vec::new()).collect() };
+    let mut needed = MIN_STRIP_H;
+    if let Some(r) = master_rect {
+        let inner = section_frame(ui, r, "MASTER", 1);
+        let b = no_bands(&master);
+        needed = needed.max(ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| strip_run(app, ui, &master, &b, run, "master")).inner);
+    }
+    let inner = section_frame(ui, returns_rect, "RETURNS", 2);
+    let add = Rect::from_min_size(pos2(inner.min.x, inner.min.y + run.rows as f32 * BAND_H), vec2(ADD_RETURN_W, inner.height().min(120.0)));
+    add_return_key(app, ui, add);
+    let strips_rect = Rect::from_min_max(pos2(add.max.x + 2.0, inner.min.y), inner.max);
+    let b = no_bands(&returns);
+    needed = needed.max(ui.scope_builder(egui::UiBuilder::new().max_rect(strips_rect), |ui| strip_run(app, ui, &returns, &b, run, "returns")).inner);
+    if tracks_rect.width() > frame {
+        let inner = section_frame(ui, tracks_rect, "TRACKS", 3);
+        needed = needed.max(ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| strip_run(app, ui, &main, &main_bands, run, "main")).inner);
+    }
+    needed
+}
+
+/// Width of a mixer section's frame on each side.
+const SECTION_FRAME: f32 = 3.0;
+
+/// A mixer section's frame round `r` with its title engraved along the foot, as a module in a rack; returns the
+/// area inside it. The title is exposed as a label so the sections can be told apart without sight.
+fn section_frame(ui: &mut Ui, r: Rect, title: &str, seed: u32) -> Rect {
+    let t = Tokens::current();
+    let title = crate::localization::text(title);
+    let p = ui.painter();
+    let foot = Rect::from_min_max(pos2(r.min.x, r.max.y - SECTION_TITLE_H), r.max);
+    if let Some(hw) = crate::theme::hardware() {
+        p.rect_filled(r, 4.0, hw.vu_bezel);
+        crate::hardware::faceplate(p, foot.shrink2(vec2(SECTION_FRAME, 0.0)), &hw, seed * 17);
+        p.hline(foot.min.x + SECTION_FRAME..=foot.max.x - SECTION_FRAME, foot.min.y + 0.5, Stroke::new(1.0, Color32::from_white_alpha(18)));
+        for (n, cx) in [foot.min.x + 11.0, foot.max.x - 11.0].into_iter().enumerate() {
+            crate::hardware::screw(p, pos2(cx, foot.center().y), 3.0, crate::hardware::screw_turn(seed * 5 + n as u32), &hw);
+        }
+        crate::hardware::engraved(p, foot.center(), Align2::CENTER_CENTER, title, bold(10.5), hw.section_ink, &hw);
+    } else {
+        p.rect_filled(r, 3.0, t.border);
+        p.rect_filled(foot.shrink2(vec2(SECTION_FRAME, 0.0)), 0.0, t.toolbar_bg);
+        p.text(foot.center(), Align2::CENTER_CENTER, title, bold(10.0), t.text_dim);
+    }
+    let resp = ui.interact(foot, ui.scope_id().with(("section", title)), Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, false, title));
+    Rect::from_min_max(r.min + vec2(SECTION_FRAME, SECTION_FRAME), pos2(r.max.x - SECTION_FRAME, foot.min.y))
 }
 
 /// Width of the key beside the return tracks that adds one.
@@ -191,6 +247,7 @@ fn add_return_key(app: &mut SoundApp, ui: &mut Ui, r: Rect) {
 fn strip_run(app: &mut SoundApp, ui: &mut Ui, ids: &[TrackId], bands: &[Vec<TrackId>], run: &StripRun, salt: &str) -> f32 {
     let StripRun { rows, tall, body, scroll_to } = *run;
     let mut needed = MIN_STRIP_H;
+    let area = ui.max_rect();
     egui::ScrollArea::new([true, tall]).id_salt(salt).auto_shrink([false, false]).show(ui, |ui| {
         let fill = if tall { 0.0 } else { ui.available_height() };
         ui.horizontal_top(|ui| {
@@ -205,6 +262,11 @@ fn strip_run(app: &mut SoundApp, ui: &mut Ui, ids: &[TrackId], bands: &[Vec<Trac
                 }
             }
             let rest = Rect::from_min_max(pos2(ui.cursor().min.x, ui.clip_rect().min.y), ui.clip_rect().max);
+            if let Some(hw) = crate::theme::hardware()
+                && rest.width() > 24.0
+            {
+                crate::hardware::blank_plate(ui.painter(), rest.intersect(area).shrink2(vec2(1.0, 0.0)), &hw, 77);
+            }
             if rest.width() > 4.0 && ui.interact(rest, ui.scope_id().with("past_strips"), Sense::click()).double_clicked() {
                 let _ = app.dialogs.open_for_command(&app.engine, "track.new");
             }

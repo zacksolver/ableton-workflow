@@ -1383,7 +1383,7 @@ mod tests {
     #[test]
     fn applying_live_preferences_uses_ui_commands_without_dirtying_the_session() {
         let mut app = SoundApp::new(Engine::default(), None, crate::Services::default());
-        assert_eq!(app.ui.theme, ThemeMode::Dark);
+        assert_eq!(app.ui.theme, ThemeMode::default());
         assert!(app.run("ui.theme", json!({"mode": ThemeMode::Light.id()})).is_ok());
         assert!(app.run("ui.reduce_visual_effects", json!({"mode": "playback"})).is_ok());
         assert!(app.run("ui.undo_levels", json!({"levels": 32})).is_ok());
@@ -1500,7 +1500,7 @@ mod tests {
         assert!(app.ui.show_preferences);
         assert!(app.preferences.draft.is_none());
         assert!(app.preferences.search.is_empty());
-        assert_eq!(app.ui.theme, ThemeMode::Dark);
+        assert_eq!(app.ui.theme, ThemeMode::default());
         assert_eq!(app.ui.undo_levels, 64);
     }
 
@@ -1602,7 +1602,7 @@ mod tests {
         harness.run_steps(2);
 
         assert!(harness.state().ui.show_preferences);
-        assert_eq!(harness.state().ui.theme, ThemeMode::Dark);
+        assert_eq!(harness.state().ui.theme, ThemeMode::default());
     }
 
     /// Enter cannot replace a Cancel button action received in the same frame.
@@ -1617,7 +1617,7 @@ mod tests {
         harness.run_steps(2);
 
         assert!(!harness.state().ui.show_preferences);
-        assert_eq!(harness.state().ui.theme, ThemeMode::Dark);
+        assert_eq!(harness.state().ui.theme, ThemeMode::default());
     }
 
     /// Choosing 0 dB for Sends Default to applies on OK and is discarded on Cancel (#1423).
@@ -1644,7 +1644,7 @@ mod tests {
     fn escape_closes_a_choice_popup_before_preferences() {
         let mut harness = preferences_harness(egui::vec2(1280.0, 1000.0));
         harness.run_steps(4);
-        harness.get_by_value("Dark").click();
+        harness.get_by_value("Vintage").click();
         harness.run_steps(2);
         assert!(harness.ctx.any_popup_open());
 

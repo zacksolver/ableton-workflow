@@ -22,6 +22,8 @@ fn mix(views: Views) -> Harness<'static, SoundApp> {
 }
 
 fn mix_sized(views: Views, height: f32) -> Harness<'static, SoundApp> {
+    // The footer's parts are found by their painted shapes in the flat look.
+    soundcraft_ui_egui::theme::pin_palette(Some(soundcraft_ui_egui::theme::Palette::Dark));
     let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
     app.ui.key_scheme = soundcraft_ui_egui::preferences::KeyScheme::Classic;
     for name in ["Kick", "Keys"] {
