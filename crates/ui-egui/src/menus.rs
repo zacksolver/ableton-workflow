@@ -27,7 +27,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
     ("window.narrow_mix", "Narrow Mix", "View > Narrow Mix", Some("Cmd+Alt+M")),
     ("window.session_info", "Session Info", "", None),
     ("window.audio_health", "Session Audio Health", "", None),
-    ("window.about", "About SoundCraft", "", None),
+    ("window.about", "About Negative Harmony", "", None),
     ("window.close", "Close Window", "Window > Close Window", Some("Cmd+W")),
     ("window.hide_floating", "Hide All Floating Windows", "Window > Hide All Floating Windows", Some("Cmd+Ctrl+W")),
     ("window.midi_editor", "MIDI Editor", "Window > MIDI Editor", None),
@@ -352,9 +352,9 @@ pub fn menu_bar(app: &mut SoundApp, ui: &mut egui::Ui) {
         }
         egui::MenuBar::new().ui(ui, |ui| {
             view_switch(app, ui);
-            root_menu(ui, crate::localization::text("SoundCraft"), true, |ui| {
+            root_menu(ui, crate::localization::text("Negative Harmony"), true, |ui| {
                 ui.add_enabled_ui(menu_entries_enabled, |ui| {
-                    if ui.button(crate::localization::text("About SoundCraft")).clicked() {
+                    if ui.button(crate::localization::text("About Negative Harmony")).clicked() {
                         app.ui.show_about = true;
                     }
                     if ui.add_enabled(preferences_enabled, egui::Button::new(crate::localization::text("Preferences..."))).clicked() {
@@ -640,7 +640,7 @@ fn agent_settings(app: &mut SoundApp, p: &Value) -> Result<Value, String> {
     }
     match app.agents_mut() {
         Some(agents) => agents.command(p),
-        None => Err("this window doesn't take agents: only a Stable SoundCraft window with preferences does".into()),
+        None => Err("this window doesn't take agents: only a Stable Negative Harmony window with preferences does".into()),
     }
 }
 
@@ -784,7 +784,7 @@ pub fn run_ui_command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<
             // A Nightly launch has no in-app updater, so say where its updates come from instead of
             // reporting a check that will never run.
             if !app.update_services_allowed() {
-                let message = "SoundCraft Nightly is updated by ArtCraft Launcher; this build has no update check".to_owned();
+                let message = "Negative Harmony Nightly is updated by ArtCraft Launcher; this build has no update check".to_owned();
                 app.ui.status = message.clone();
                 return Some(Err(message));
             }

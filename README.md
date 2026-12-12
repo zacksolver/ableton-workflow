@@ -8,10 +8,12 @@
 </p>
 
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.soundcraft.png" width="128" height="128" alt="SoundCraft icon: a singing bird on a blue tile">
+  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.soundcraft.png" width="128" height="128" alt="Negative Harmony icon: a note and its mirror image across an amber axis">
 </p>
 
-<h1 align="center">SoundCraft</h1>
+<h1 align="center">Negative Harmony</h1>
+
+<p align="center"><i>A loop-based fork of SoundCraft.</i></p>
 
 <p align="center">
   <b>Recording, editing and mixing audio; an open-source, modern digital audio workstation (DAW), built in pure Rust.</b>
@@ -84,7 +86,7 @@ where things are.
   </tr>
   <tr>
     <td width="50%"><img alt="Volume automation drawn on the Pad track, with the Memory Locations and Big Counter windows open" src="docs/images/automation.png"></td>
-    <td width="50%"><img alt="The SoundCraft app icon: a singing nightingale on a teal field" src="assets/app-icon/soundcraft-1024.png" width="70%"></td>
+    <td width="50%"><img alt="The Negative Harmony app icon: a note mirrored across an axis on a walnut tile" src="assets/app-icon/soundcraft-1024.png" width="70%"></td>
   </tr>
   <tr>
     <td><b>Automation and markers.</b> Breakpoint automation for volume, pan, mute, sends and every plugin parameter, written live in Write, Touch and Latch, plus memory locations and a big counter.</td>

@@ -10,8 +10,8 @@ Assets must be original, public domain (CC0) or permissively licensed. See `AGEN
 
 All UI icons (tools, transport, track buttons) are drawn procedurally in
 `crates/ui-egui/src/icons.rs` by the SoundCraft contributors (MIT OR Apache-2.0). No UI icon image
-files are used. The app icon (`assets/app-icon/`, a singing nightingale drawn as original SVG by
-the SoundCraft contributors) is listed under Files below.
+files are used. The app icon (`assets/app-icon/`, a note mirrored across an axis, drawn as original SVG by
+the Negative Harmony contributors) is listed under Files below.
 
 ## Audio
 
@@ -58,17 +58,17 @@ here. The subset uses default_fonts; the parent face uses monochrome_emoji_fonts
 | `docs/brand/artcraft-mark-black.png` | ArtCraft Team | ArtCraft brand assets | ArtCraft brand terms |
 | `assets/fonts/NotoSansSC-SoundCraftSubset.ttf` | Google LLC / Noto Project Authors | Noto Sans SC variable font, subset to the UI glyph set and pinned at weight 400 (generated with fontTools by `docs/i18n/tools/subset_web_font.py`) | SIL Open Font License 1.1 (`assets/fonts/OFL.txt`) |
 | `assets/fonts/OFL.txt` | Noto Project Authors / SIL | SIL Open Font License 1.1 text | OFL-1.1 |
-| `assets/app-icon/icon.svg` | SoundCraft contributors | original (hand-placed SVG paths; placeholder app icon) | MIT OR Apache-2.0 |
+| `assets/app-icon/icon.svg` | Negative Harmony contributors | original (hand-placed SVG shapes) | MIT OR Apache-2.0 |
 | `packaging/macos/dmg/` (all files) | @XusBadia | original (macOS DMG window background and layout, from the app icon; see `packaging/macos/dmg/README.md`) | MIT OR Apache-2.0 |
-| `assets/app-icon/soundcraft-1024.png` | SoundCraft contributors | original, rendered from `icon.svg` | MIT OR Apache-2.0 |
-| `assets/app-icon/soundcraft-macos-512.png` | SoundCraft contributors | original, rendered from `icon.svg` | MIT OR Apache-2.0 |
-| `assets/app-icon/soundcraft.icns` | SoundCraft contributors | original, rendered from `icon.svg` | MIT OR Apache-2.0 |
-| `assets/app-icon/soundcraft.ico` | SoundCraft contributors | original, rendered from `icon.svg` | MIT OR Apache-2.0 |
-| `assets/app-icon/hicolor/` | SoundCraft contributors | original, rendered from `icon.svg` (16–512 px PNGs and the scalable SVG) | MIT OR Apache-2.0 |
-| `assets/app-icon/soundcraft-nightly.png` | SoundCraft contributors | original, rendered from `icon.svg` with the Nightly badge | MIT OR Apache-2.0 |
-| `assets/app-icon/soundcraft-nightly-macos-512.png` | SoundCraft contributors | original, rendered from `icon.svg` with the Nightly badge | MIT OR Apache-2.0 |
-| `assets/app-icon/soundcraft-nightly.icns` | SoundCraft contributors | original, rendered from `icon.svg` with the Nightly badge | MIT OR Apache-2.0 |
-| `assets/app-icon/soundcraft-nightly.ico` | SoundCraft contributors | original, rendered from `icon.svg` with the Nightly badge | MIT OR Apache-2.0 |
+| `assets/app-icon/soundcraft-1024.png` | Negative Harmony contributors | original, rendered from `icon.svg` | MIT OR Apache-2.0 |
+| `assets/app-icon/soundcraft-macos-512.png` | Negative Harmony contributors | original, rendered from `icon.svg` | MIT OR Apache-2.0 |
+| `assets/app-icon/soundcraft.icns` | Negative Harmony contributors | original, rendered from `icon.svg` | MIT OR Apache-2.0 |
+| `assets/app-icon/soundcraft.ico` | Negative Harmony contributors | original, rendered from `icon.svg` | MIT OR Apache-2.0 |
+| `assets/app-icon/hicolor/` | Negative Harmony contributors | original, rendered from `icon.svg` (16–512 px PNGs and the scalable SVG) | MIT OR Apache-2.0 |
+| `assets/app-icon/soundcraft-nightly.png` | Negative Harmony contributors | original, rendered from `icon.svg` with the Nightly badge | MIT OR Apache-2.0 |
+| `assets/app-icon/soundcraft-nightly-macos-512.png` | Negative Harmony contributors | original, rendered from `icon.svg` with the Nightly badge | MIT OR Apache-2.0 |
+| `assets/app-icon/soundcraft-nightly.icns` | Negative Harmony contributors | original, rendered from `icon.svg` with the Nightly badge | MIT OR Apache-2.0 |
+| `assets/app-icon/soundcraft-nightly.ico` | Negative Harmony contributors | original, rendered from `icon.svg` with the Nightly badge | MIT OR Apache-2.0 |
 | `docs/images/` | SoundCraft contributors | screenshots of SoundCraft rendered from the synthesised demo session | MIT OR Apache-2.0 |
 
 ## FreeBSD audio

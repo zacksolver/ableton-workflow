@@ -159,7 +159,7 @@ fn services() -> Services {
         pick_open: Some(Box::new(|purpose: &str, _exts: &[&str]| {
             let d = rfd::FileDialog::new();
             let d = match purpose {
-                "session.open" => d.add_filter("SoundCraft Session", &["scraft"]),
+                "session.open" => d.add_filter("Negative Harmony Session", &["scraft"]),
                 "file.import_aaf" => d.add_filter("AAF session data", &["aaf"]),
                 "file.import_midi" => d.add_filter("MIDI", &["mid", "midi", "smf"]),
                 _ => d.add_filter("Audio", craft_audio::DECODE_EXTENSIONS),
@@ -172,7 +172,7 @@ fn services() -> Services {
         pick_save: Some(Box::new(|purpose: &str, path: &std::path::Path| {
             let mut d = match purpose {
                 "file.bounce_mix" => rfd::FileDialog::new().add_filter("Audio", craft_audio::ENCODE_EXTENSIONS),
-                _ => rfd::FileDialog::new().add_filter("SoundCraft Session", &["scraft"]),
+                _ => rfd::FileDialog::new().add_filter("Negative Harmony Session", &["scraft"]),
             };
             if let Some(dir) = path.parent().filter(|dir| dir.is_dir()) {
                 d = d.set_directory(dir);
@@ -206,7 +206,7 @@ fn agents(ctx: &egui::Context, dir: Option<std::path::PathBuf>, control_port: Op
     let save_dir = dir.clone();
     let save: soundcraft_ui_egui::agents::SaveFn = Box::new(move |settings, connect_agents| match &save_dir {
         Some(dir) => cli::write_settings(dir, settings, connect_agents).map_err(|e| format!("couldn't save the agent settings: {e}")),
-        None => Err("SoundCraft has no settings folder, so the agent settings can't be saved".into()),
+        None => Err("Negative Harmony has no settings folder, so the agent settings can't be saved".into()),
     });
     let app = format!("SoundCraft {}", env!("SOUNDCRAFT_BUILT_VERSION"));
     let scope_dir = dir.clone();
@@ -278,7 +278,7 @@ fn report_launch_profile_error(error: &str) {
         }
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         let _ = rfd::MessageDialog::new()
-            .set_title("SoundCraft Nightly")
+            .set_title("Negative Harmony Nightly")
             .set_description(error)
             .set_level(rfd::MessageLevel::Error)
             .set_buttons(rfd::MessageButtons::Ok)
@@ -448,9 +448,10 @@ fn main() -> eframe::Result {
             }
             if previous_nightly_unclean || session_health_warning {
                 app.ui.status = if previous_nightly_unclean {
-                    "The previous SoundCraft Nightly session did not finish normally. You can report a problem from About. No diagnostics have been sent.".to_owned()
+                    "The previous Negative Harmony Nightly session did not finish normally. You can report a problem from About. No diagnostics have been sent.".to_owned()
                 } else {
-                    "SoundCraft Nightly could not record session health in its private profile; abnormal-exit detection is unavailable.".to_owned()
+                    "Negative Harmony Nightly could not record session health in its private profile; abnormal-exit detection is unavailable."
+                        .to_owned()
                 };
                 notice_shown_in_callback.store(previous_nightly_unclean, std::sync::atomic::Ordering::Relaxed);
             }

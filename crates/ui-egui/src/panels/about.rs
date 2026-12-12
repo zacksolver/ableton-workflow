@@ -7,8 +7,8 @@ pub(super) fn about(app: &mut SoundApp, ctx: &egui::Context) {
         return;
     }
     let tab_id = egui::Id::unique("about_tab");
-    egui::Window::new(crate::localization::text("About SoundCraft"))
-        .id(egui::Id::unique("About SoundCraft"))
+    egui::Window::new(crate::localization::text("About Negative Harmony"))
+        .id(egui::Id::unique("About Negative Harmony"))
         .open(&mut open)
         .default_size(vec2(820.0, 420.0))
         .collapsible(false)

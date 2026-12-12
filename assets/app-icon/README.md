@@ -1,22 +1,19 @@
-# SoundCraft app icon (placeholder)
+# Negative Harmony app icon
 
-**A nightingale singing**, as an engraving-style head-and-shoulders portrait in the Crafting Apps'
-owl-template framing: a full-bleed colour field, the bird
-in three-quarter view with its bill open and its eye on the viewer, its breast and wing running off
-the bottom and right edges, three song arcs leaving the bill.
-
-This is a **placeholder** until the owner draws SoundCraft's icon in ArtCraft like the other apps'
-icons. Replace `icon.svg` and run `packaging/icons.sh`; nothing else needs to change.
+**A note mirrored across an axis.** A circle (a ring of 12 ticks, like the circle of fifths) is split
+by an amber vertical axis: on the cream half a dark note, on the blue half its mirror image in
+cream, positive and negative. Warm walnut tile, in the app's Vintage look.
 
 ## Palette
 
-Exactly three colours:
-
 | Colour | Hex | Used for |
 |---|---|---|
-| Ink | `#0b0b0c` | Line work and contour |
-| Paper | `#efe9dc` | The bird and the song arcs |
-| SoundCraft teal (app colour) | `#14a9c4` | The full-bleed background field |
+| Walnut | `#2a1d14` (edge `#4a3424`) | Tile and the dark note |
+| Cream enamel | `#efe6d2` | Left half, ticks, mirrored note |
+| Blue enamel | `#2f5d8a` | Right half |
+| Amber lamp | `#e8a23a` | Mirror axis, top and bottom ticks, Nightly badge |
+
+The Nightly variants add an amber crescent-moon badge at the bottom right.
 
 ## Geometry
 
@@ -26,7 +23,7 @@ tile. The macOS icons (`soundcraft.icns`, `soundcraft-macos-512.png`) sit on App
 
 ## Provenance and licence
 
-Drawn from scratch as hand-placed SVG paths by the SoundCraft contributors; no source image was
+Drawn from scratch as hand-placed SVG shapes by the Negative Harmony contributors; no source image was
 traced or copied. MIT OR Apache-2.0, like the code (see `ATTRIBUTION.md`).
 
 ## Files
@@ -41,4 +38,5 @@ traced or copied. MIT OR Apache-2.0, like the code (see `ATTRIBUTION.md`).
 | `hicolor/<size>x<size>/apps/ai.storyteller.soundcraft.png` | Linux/FreeBSD icon theme, 16–512 px, plus `scalable/` |
 
 Regenerate everything with `packaging/icons.sh` (needs `resvg`, and `iconutil` on macOS for the
-`.icns`).
+`.icns`). The current set was rendered with `rsvg-convert`, ImageMagick and a small PNG-to-icns packer
+(`ic07`-`ic14`); the Nightly badge is appended to `icon.svg` before rendering.
